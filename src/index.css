@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #D92D20;
+  --brand-primary-hover: #B42318;
+  --brand-soft: #FEF3F2;
+  --brand-soft-border: #FECDCA;
+  --brand-accent: #F97316;
+  --brand-accent-soft: #FFF7ED;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Be Vietnam Pro', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    outline-color: var(--brand-primary);
+  }
+}
+
+.brand-bg {
+  background-color: var(--brand-primary);
+}
+.brand-bg:hover {
+  background-color: var(--brand-primary-hover);
+}
+.brand-text {
+  color: var(--brand-primary);
+}
+.brand-soft-bg {
+  background-color: var(--brand-soft);
+}
+.brand-soft-border {
+  border-color: var(--brand-soft-border);
+}
+.brand-accent-bg {
+  background-color: var(--brand-accent);
+}
+.brand-accent-text {
+  color: var(--brand-accent);
+}
+.brand-accent-soft-bg {
+  background-color: var(--brand-accent-soft);
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-accent) 100%);
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Hide scrollbar utility */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

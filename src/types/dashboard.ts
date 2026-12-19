@@ -1,0 +1,305 @@
+export type ModuleKey =
+  | 'overview'
+  | 'members'
+  | 'guidelines'
+  | 'tasks'
+  | 'content'
+  | 'seeding'
+  | 'schedule'
+  | 'onsite'
+  | 'finance'
+  | 'resources'
+  | 'settings';
+
+export type MemberRole = 'Leader' | 'Vice-Leader' | 'Member' | 'Support';
+export type MemberTrack = 'Truyền thông' | 'Kỹ thuật' | 'Cả hai';
+
+export type TaskPriority = 'High' | 'Medium' | 'Low';
+export type FeedbackStatus = 'Chưa feedback' | 'Đang feedback' | 'Cần sửa' | 'Đã duyệt';
+export type TaskStatus =
+  | 'Nhận task'
+  | 'Đang làm'
+  | 'Chờ duyệt'
+  | 'Đã sửa theo feedback'
+  | 'Done';
+
+export type ContentTrackStatus =
+  | 'Chưa bắt đầu'
+  | 'Nhận task'
+  | 'Đang làm'
+  | 'Chờ duyệt'
+  | 'Đã sửa theo feedback'
+  | 'Done';
+
+export type GuidelineTab = 'work_rules' | 'formatting' | 'content' | 'design' | 'video';
+export type GuidelineLevel = 'mandatory' | 'recommended' | 'forbidden' | 'info';
+
+export type OnsiteFuncGroup =
+  | 'Điều phối tổng'
+  | 'Kỹ thuật'
+  | 'Live Update'
+  | 'Media Quay/Chụp'
+  | 'Khác';
+
+export type LiveUpdateStatus = 'Chờ ảnh' | 'Đang viết' | 'Chờ duyệt' | 'Đã đăng';
+
+export type AssetCategory =
+  | 'Bộ nhận diện'
+  | 'Trình duyệt'
+  | 'Workspace'
+  | 'Media & Video'
+  | 'Kỹ thuật & LED'
+  | 'Tài liệu chung';
+
+export interface ProgramConfig {
+  id: string;
+  name: string;
+  code: string;
+  orgName: string;
+  tagline: string;
+  period: string;
+  budget: number;
+  primaryColor: string;
+  accentColor: string;
+  eventDate?: string;
+  hashtag?: string;
+  externalTeams: string[];
+  taskSections: string[];
+  platforms: string[];
+  enabledModules: Record<ModuleKey, boolean>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Member {
+  id: string;
+  fullName: string;
+  nickname: string;
+  classUnit: string;
+  dob: string;
+  studentId: string;
+  phone: string;
+  email: string;
+  socialLink: string;
+  role: MemberRole;
+  track: MemberTrack;
+  skills: string[];
+}
+
+export interface CrossFollowItem {
+  id: string;
+  externalTeam: string;
+  picNames: string[];
+  coreSupport: string;
+  contactNote: string;
+  groupLink: string;
+}
+
+export interface GuidelineItem {
+  id: string;
+  tab: GuidelineTab;
+  category: string;
+  title: string;
+  content: string;
+  level: GuidelineLevel;
+  linkUrl?: string;
+  linkLabel?: string;
+}
+
+export interface TaskItem {
+  id: string;
+  section: string;
+  priority: TaskPriority;
+  name: string;
+  pic: string;
+  description: string;
+  refLink: string;
+  dateStart: string;
+  deadlineFinal: string;
+  feedbackStatus: FeedbackStatus;
+  feedbackNote: string;
+  status: TaskStatus;
+  outputLink: string;
+  note: string;
+}
+
+export interface ContentPost {
+  id: string;
+  code: string;
+  onAirDate: string;
+  title: string;
+  orderTeam: string;
+  direction: string;
+  platform: string;
+  ttPic: string;
+  ttCaptionLink: string;
+  ttDeadline: string;
+  ttStatus: ContentTrackStatus;
+  ktPic: string;
+  ktAssetLink: string;
+  ktDeadline: string;
+  ktStatus: ContentTrackStatus;
+  isImportant: boolean;
+  submittedToLead: boolean;
+  approvedToPost: boolean;
+  isOnAir: boolean;
+  isCanceled: boolean;
+  note: string;
+}
+
+export interface SeedingTeamRow {
+  id: string;
+  teamName: string;
+  memberCount: number;
+  fanpageActual: number;
+  tiktokActual: number;
+}
+
+export interface SeedingPhase {
+  id: string;
+  name: string;
+  dateRange: string;
+  phaseLabel: string;
+  fanpagePerMember: number;
+  tiktokPerMember: number;
+  teams: SeedingTeamRow[];
+}
+
+export interface SeedingPostMetric {
+  id: string;
+  postTitle: string;
+  airDate: string;
+  postType: 'Bình thường' | 'Quan trọng';
+  likes: number;
+  comments: number;
+  shares: number;
+  targetLikes: number;
+  targetComments: number;
+  targetShares: number;
+  link: string;
+  note: string;
+}
+
+/** memberId -> array of slot keys like "T2-08", "T3-14" */
+export type BusySchedule = Record<string, string[]>;
+
+export interface OnsiteAllocation {
+  id: string;
+  funcGroup: OnsiteFuncGroup;
+  position: string;
+  memberName: string;
+  keyDuty: string;
+  location: string;
+  reportsTo: string;
+  equipment: string;
+  note: string;
+}
+
+export interface RunOfShowItem {
+  id: string;
+  eventPhase: string;
+  stage: string;
+  timeRange: string;
+  team: string;
+  taskTitle: string;
+  detail: string;
+  location: string;
+  pic: string;
+  coordinator: string;
+  docLink: string;
+  done: boolean;
+}
+
+export interface LiveUpdatePost {
+  id: string;
+  timeSlot: string;
+  title: string;
+  pic: string;
+  platform: string;
+  captionLink: string;
+  status: LiveUpdateStatus;
+  note: string;
+}
+
+export interface ExpenseItem {
+  id: string;
+  item: string;
+  purpose: string;
+  quantity: number;
+  unitPrice: number;
+  payerName: string;
+  payerBank: string;
+  payerAccount: string;
+  status: 'Chưa giải ngân' | 'Đã giải ngân';
+  proofLink: string;
+  date: string;
+}
+
+export interface MeetingActionItem {
+  id: string;
+  text: string;
+  assignee: string;
+  done: boolean;
+  convertedToTask?: boolean;
+}
+
+export interface MeetingMinute {
+  id: string;
+  date: string;
+  title: string;
+  attendees: string;
+  summary: string;
+  docLink: string;
+  actionItems: MeetingActionItem[];
+}
+
+export interface AssetLink {
+  id: string;
+  category: AssetCategory;
+  title: string;
+  description: string;
+  url: string;
+  accessNote: string;
+}
+
+export interface ProgramData {
+  config: ProgramConfig;
+  members: Member[];
+  crossFollow: CrossFollowItem[];
+  guidelines: GuidelineItem[];
+  tasks: TaskItem[];
+  contentPosts: ContentPost[];
+  seedingPhases: SeedingPhase[];
+  seedingPosts: SeedingPostMetric[];
+  busySchedule: BusySchedule;
+  onsiteAllocations: OnsiteAllocation[];
+  runOfShow: RunOfShowItem[];
+  liveUpdates: LiveUpdatePost[];
+  expenses: ExpenseItem[];
+  meetingMinutes: MeetingMinute[];
+  assets: AssetLink[];
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'Leader' | 'Vice-Leader' | 'Member' | 'Viewer';
+  mode: 'local' | 'supabase';
+}
+
+export type SyncStatus = 'local' | 'synced' | 'syncing' | 'error';
+
+export const DEFAULT_ENABLED_MODULES: Record<ModuleKey, boolean> = {
+  overview: true,
+  members: true,
+  guidelines: true,
+  tasks: true,
+  content: true,
+  seeding: true,
+  schedule: true,
+  onsite: true,
+  finance: true,
+  resources: true,
+  settings: true,
+};

@@ -1,0 +1,664 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckSquare,
+  Download,
+  ExternalLink,
+  KanbanSquare,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useWorkspace } from '../../context/WorkspaceContext';
+import {
+  FeedbackStatus,
+  TaskItem,
+  TaskPriority,
+  TaskStatus,
+} from '../../types/dashboard';
+import {
+  formatShortDate,
+  getDeadlineMeta,
+  safeUrl,
+  toLocalDateString,
+  uid,
+} from '../../lib/utils';
+import { getPermissions } from '../../lib/permissions';
+import { exportTasksCsv } from '../../lib/csv';
+import { ImportCsvModal } from '../ImportCsvModal';
+import {
+  Badge,
+  EmptyState,
+  Modal,
+  SectionHeader,
+  inputCls,
+  labelCls,
+  primaryBtnCls,
+  secondaryBtnCls,
+} from '../ui/Modal';
+
+const STATUS_LIST: TaskStatus[] = [
+  'Nhận task',
+  'Đang làm',
+  'Chờ duyệt',
+  'Đã sửa theo feedback',
+  'Done',
+];
+
+const FEEDBACK_LIST: FeedbackStatus[] = [
+  'Chưa feedback',
+  'Đang feedback',
+  'Cần sửa',
+  'Đã duyệt',
+];
+
+const emptyTask = (defaultSection: string): TaskItem => ({
+  id: '',
+  section: defaultSection,
+  priority: 'Medium',
+  name: '',
+  pic: '',
+  description: '',
+  refLink: '',
+  dateStart: toLocalDateString(),
+  deadlineFinal: '',
+  feedbackStatus: 'Chưa feedback',
+  feedbackNote: '',
+  status: 'Nhận task',
+  outputLink: '',
+  note: '',
+});
+
+export const TasksPage: React.FC = () => {
+  const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
+  const perms = getPermissions(user?.role || 'Viewer');
+  const { tasks, members, config } = activeProgram;
+  const [importOpen, setImportOpen] = useState(false);
+
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
+  const [search, setSearch] = useState('');
+  const [sectionFilter, setSectionFilter] = useState('ALL');
+  const [priorityFilter, setPriorityFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [picFilter, setPicFilter] = useState('ALL');
+  const [onlyLate, setOnlyLate] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<TaskItem>(emptyTask(config.taskSections[0] || 'Core Team'));
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (sectionFilter !== 'ALL' && t.section !== sectionFilter) return false;
+      if (priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
+      if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+      if (picFilter !== 'ALL' && t.pic !== picFilter) return false;
+      if (onlyLate && (t.status === 'Done' || getDeadlineMeta(t.deadlineFinal, false).tone !== 'late')) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.pic.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [tasks, search, sectionFilter, priorityFilter, statusFilter, picFilter, onlyLate]);
+
+  const openAdd = (presetStatus?: TaskStatus) => {
+    const fresh = emptyTask(config.taskSections[0] || 'Core Team');
+    if (presetStatus) fresh.status = presetStatus;
+    setEditing(fresh);
+    setModalOpen(true);
+  };
+
+  const openEdit = (task: TaskItem) => {
+    setEditing({ ...task });
+    setModalOpen(true);
+  };
+
+  const saveTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing.name.trim()) return;
+    const saved: TaskItem = {
+      ...editing,
+      id: editing.id || uid('t'),
+      name: editing.name.trim(),
+    };
+    updateActiveProgram((prev) => {
+      const exists = prev.tasks.some((t) => t.id === saved.id);
+      return {
+        ...prev,
+        tasks: exists ? prev.tasks.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev.tasks],
+      };
+    });
+    notify(editing.id ? 'Đã cập nhật task.' : 'Đã thêm task mới.');
+    setModalOpen(false);
+  };
+
+  const updateInline = (id: string, patch: Partial<TaskItem>) => {
+    updateActiveProgram((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    }));
+  };
+
+  const deleteTask = (id: string) => {
+    updateActiveProgram((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== id),
+    }));
+    notify('Đã xóa task.');
+  };
+
+  const priorityTone = (p: TaskPriority) =>
+    p === 'High' ? 'rose' : p === 'Medium' ? 'amber' : 'slate';
+
+  const statusTone = (s: TaskStatus) =>
+    s === 'Done'
+      ? 'emerald'
+      : s === 'Chờ duyệt'
+      ? 'violet'
+      : s === 'Đã sửa theo feedback'
+      ? 'sky'
+      : s === 'Đang làm'
+      ? 'brand'
+      : 'slate';
+
+  const deadlineTone = (tone: string) =>
+    tone === 'late' ? 'rose' : tone === 'soon' ? 'amber' : tone === 'done' ? 'emerald' : 'slate';
+
+  const allPics = useMemo(() => {
+    const set = new Set<string>(members.map((m) => m.fullName));
+    tasks.forEach((t) => t.pic && set.add(t.pic));
+    return [...set];
+  }, [members, tasks]);
+
+  return (
+    <div>
+      <SectionHeader
+        title="Task Tracking"
+        badge={`${tasks.filter((t) => t.status === 'Done').length}/${tasks.length} hoàn thành`}
+        subtitle="Theo dõi công việc chi tiết với trạng thái, SLA feedback và cảnh báo Time to Deadline."
+        actions={
+          <>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                  viewMode === 'table' ? 'brand-soft-bg brand-text' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" /> Bảng
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                  viewMode === 'kanban' ? 'brand-soft-bg brand-text' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <KanbanSquare className="h-3.5 w-3.5" /> Kanban
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => exportTasksCsv(tasks, config.code)}
+              className={secondaryBtnCls}
+            >
+              <Download className="h-4 w-4" /> Xuất CSV
+            </button>
+            {perms.canContribute && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className={secondaryBtnCls}
+                >
+                  <Upload className="h-4 w-4" /> Nhập CSV
+                </button>
+                <button type="button" onClick={() => openAdd()} className={primaryBtnCls}>
+                  <Plus className="h-4 w-4" />
+                  Thêm Task
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
+
+      {/* Filter Bar */}
+      <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="relative lg:col-span-2">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            className={`${inputCls} pl-9`}
+            placeholder="Tìm tên task, người phụ trách..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <select className={inputCls} value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)}>
+          <option value="ALL">Mọi phân ban</option>
+          {config.taskSections.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select className={inputCls} value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+          <option value="ALL">Mọi mức ưu tiên</option>
+          <option value="High">High</option>
+          <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
+        </select>
+        <select className={inputCls} value={picFilter} onChange={(e) => setPicFilter(e.target.value)}>
+          <option value="ALL">Mọi P.I.C</option>
+          {allPics.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+        <div className="flex gap-2">
+          <select className={inputCls} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="ALL">Mọi Status</option>
+            {STATUS_LIST.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="mb-4 flex items-center justify-between text-xs text-slate-500">
+        <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+          <input
+            type="checkbox"
+            checked={onlyLate}
+            onChange={(e) => setOnlyLate(e.target.checked)}
+            className="h-4 w-4 accent-rose-600"
+          />
+          Chỉ hiển thị task trễ hạn
+        </label>
+        <span>Hiển thị {filtered.length} / {tasks.length} task</span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<CheckSquare className="h-6 w-6" />}
+          title="Chưa có task nào phù hợp"
+          description="Thử xóa bộ lọc hoặc tạo đầu việc mới cho team."
+          action={
+            <button type="button" onClick={() => openAdd()} className={primaryBtnCls}>
+              <Plus className="h-4 w-4" /> Thêm Task mới
+            </button>
+          }
+        />
+      ) : viewMode === 'table' ? (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <table className="w-full min-w-[940px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3.5 py-3">Phân ban</th>
+                <th className="px-3.5 py-3">Priority</th>
+                <th className="px-3.5 py-3">Tên Task</th>
+                <th className="px-3.5 py-3">P.I.C</th>
+                <th className="px-3.5 py-3">Deadline</th>
+                <th className="px-3.5 py-3">Time to DL</th>
+                <th className="px-3.5 py-3">Feedback</th>
+                <th className="px-3.5 py-3">Status</th>
+                <th className="px-3.5 py-3">Link</th>
+                <th className="px-3.5 py-3 text-right">Sửa</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((t) => {
+                const meta = getDeadlineMeta(t.deadlineFinal, t.status === 'Done');
+                return (
+                  <tr key={t.id} className="hover:bg-slate-50/70">
+                    <td className="px-3.5 py-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      {t.section}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
+                    </td>
+                    <td className="px-2.5 py-3 max-w-[220px]">
+                      <p className="font-semibold text-slate-900">{t.name}</p>
+                      {t.feedbackNote && (
+                        <p className="mt-0.5 truncate text-[11px] text-amber-700">
+                          FB: {t.feedbackNote}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-3 text-xs font-medium text-slate-700 whitespace-nowrap">
+                      {t.pic || '—'}
+                    </td>
+                    <td className="px-3.5 py-3 text-xs text-slate-600 whitespace-nowrap">
+                      {formatShortDate(t.deadlineFinal)}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <Badge tone={deadlineTone(meta.tone)}>{meta.label}</Badge>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <select
+                        disabled={!perms.canGiveFeedback}
+                        title={!perms.canGiveFeedback ? 'Chỉ Leader / Vice-Leader được cập nhật Feedback' : undefined}
+                        value={t.feedbackStatus}
+                        onChange={(e) =>
+                          updateInline(t.id, { feedbackStatus: e.target.value as FeedbackStatus })
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                      >
+                        {FEEDBACK_LIST.map((fb) => (
+                          <option key={fb} value={fb}>{fb}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <select
+                        disabled={!perms.canContribute}
+                        value={t.status}
+                        onChange={(e) =>
+                          updateInline(t.id, { status: e.target.value as TaskStatus })
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                      >
+                        {STATUS_LIST.map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      {t.outputLink ? (
+                        <a
+                          href={safeUrl(t.outputLink)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold brand-text hover:underline"
+                        >
+                          Output <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        <span className="text-xs text-slate-300">—</span>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                      {perms.canContribute && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(t)}
+                          className="mr-1 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {perms.canDeleteRecords && (
+                        <button
+                          type="button"
+                          onClick={() => deleteTask(t.id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="flex gap-4 overflow-x-auto pb-3">
+          {STATUS_LIST.map((colStatus) => {
+            const colTasks = filtered.filter((t) => t.status === colStatus);
+            return (
+              <div
+                key={colStatus}
+                className="flex w-72 shrink-0 flex-col rounded-2xl border border-slate-200 bg-slate-100/70 p-3"
+              >
+                <div className="mb-3 flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <Badge tone={statusTone(colStatus)}>{colStatus}</Badge>
+                    <span className="text-xs font-bold text-slate-500">{colTasks.length}</span>
+                  </div>
+                  {perms.canContribute && (
+                    <button
+                      type="button"
+                      onClick={() => openAdd(colStatus)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700 cursor-pointer"
+                      title={`Thêm task vào cột ${colStatus}`}
+                      aria-label={`Thêm task vào cột ${colStatus}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  {colTasks.map((t) => {
+                    const meta = getDeadlineMeta(t.deadlineFinal, t.status === 'Done');
+                    return (
+                      <div
+                        key={t.id}
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
+                          <span className="text-[10px] font-semibold text-slate-400">{t.section}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(t)}
+                          className="block text-left text-sm font-bold text-slate-900 hover:brand-text cursor-pointer"
+                        >
+                          {t.name}
+                        </button>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="truncate font-medium">{t.pic || 'Chưa gắn P.I.C'}</span>
+                          <Badge tone={deadlineTone(meta.tone)} className="text-[10px] px-2 py-0">
+                            {meta.label}
+                          </Badge>
+                        </div>
+                        <select
+                          disabled={!perms.canContribute}
+                          value={t.status}
+                          onChange={(e) =>
+                            updateInline(t.id, { status: e.target.value as TaskStatus })
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {STATUS_LIST.map((st) => (
+                            <option key={st} value={st}>Chuyển → {st}</option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Task Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing.id ? 'Chỉnh sửa Task' : 'Thêm Task mới'}
+        size="lg"
+      >
+        <form onSubmit={saveTask} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className={labelCls}>Tên Task *</label>
+              <input
+                required
+                className={inputCls}
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Mức ưu tiên</label>
+              <select
+                className={inputCls}
+                value={editing.priority}
+                onChange={(e) => setEditing({ ...editing, priority: e.target.value as TaskPriority })}
+              >
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelCls}>Phân ban</label>
+              <select
+                className={inputCls}
+                value={editing.section}
+                onChange={(e) => setEditing({ ...editing, section: e.target.value })}
+              >
+                {config.taskSections.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>P.I.C (Người phụ trách)</label>
+              <input
+                list="member-pic-list"
+                className={inputCls}
+                placeholder="Chọn hoặc gõ tên"
+                value={editing.pic}
+                onChange={(e) => setEditing({ ...editing, pic: e.target.value })}
+              />
+              <datalist id="member-pic-list">
+                {members.map((m) => (
+                  <option key={m.id} value={m.fullName} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className={labelCls}>Status</label>
+              <select
+                className={inputCls}
+                value={editing.status}
+                onChange={(e) => setEditing({ ...editing, status: e.target.value as TaskStatus })}
+              >
+                {STATUS_LIST.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelCls}>Ngày bắt đầu</label>
+              <input
+                type="date"
+                className={inputCls}
+                value={editing.dateStart}
+                onChange={(e) => setEditing({ ...editing, dateStart: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Deadline Final</label>
+              <input
+                type="date"
+                className={inputCls}
+                value={editing.deadlineFinal}
+                onChange={(e) => setEditing({ ...editing, deadlineFinal: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Trạng thái Feedback</label>
+              <select
+                disabled={!perms.canGiveFeedback}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
+                value={editing.feedbackStatus}
+                onChange={(e) =>
+                  setEditing({ ...editing, feedbackStatus: e.target.value as FeedbackStatus })
+                }
+              >
+                {FEEDBACK_LIST.map((fb) => (
+                  <option key={fb} value={fb}>{fb}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className={labelCls}>Mô tả công việc</label>
+            <textarea
+              rows={2}
+              className={inputCls}
+              value={editing.description}
+              onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className={labelCls}>
+              Nội dung Feedback (Leader / Vice-Leader)
+              {!perms.canGiveFeedback && ' — Chỉ xem'}
+            </label>
+            <textarea
+              disabled={!perms.canGiveFeedback}
+              rows={2}
+              className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
+              value={editing.feedbackNote}
+              onChange={(e) => setEditing({ ...editing, feedbackNote: e.target.value })}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Link Ref (Tham khảo)</label>
+              <input
+                className={inputCls}
+                placeholder="https://..."
+                value={editing.refLink}
+                onChange={(e) => setEditing({ ...editing, refLink: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Link Output (Sản phẩm nộp)</label>
+              <input
+                className={inputCls}
+                placeholder="https://..."
+                value={editing.outputLink}
+                onChange={(e) => setEditing({ ...editing, outputLink: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className={secondaryBtnCls} onClick={() => setModalOpen(false)}>
+              Hủy
+            </button>
+            <button type="submit" className={primaryBtnCls}>
+              Lưu Task
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ImportCsvModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        kind="tasks"
+        programCode={config.code}
+        defaultSection={config.taskSections[0] || 'Core Team'}
+        existingContentCount={activeProgram.contentPosts.length}
+        onConfirmTasks={(items) => {
+          updateActiveProgram((prev) => ({ ...prev, tasks: [...items, ...prev.tasks] }));
+          notify(`Đã nhập thành công ${items.length} task từ CSV!`);
+        }}
+      />
+    </div>
+  );
+};
