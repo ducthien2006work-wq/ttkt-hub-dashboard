@@ -21,7 +21,18 @@ Bộ giải pháp này sử dụng **Vercel Hobby (Free)** để host website + 
    - `VITE_SUPABASE_ANON_KEY` = anon public key ở Bước 1
 4. Nhấn **Deploy** → chờ ~1 phút là có link web dạng `https://ttkt-hub.vercel.app` để gửi cho cả team!
 
-## Bước 3: Phân quyền RBAC & Nhập dữ liệu từ Google Sheets
+## Bước 3: Bật Gửi Email Tự Động Miễn Phí (Tùy chọn)
+Bạn có **2 cách miễn phí** để gửi email tự động khi giao task, sắp hết hạn, trễ hạn (tự CC email dự phòng), khi member nộp bài hoặc khi Lead/Vice feedback:
+- **Cách A — Vercel API + Resend (3.000 mail/tháng free):**
+  1. Tạo tài khoản tại [resend.com](https://resend.com) → tạo **API Key**.
+  2. Trên Vercel Project Settings → **Environment Variables**, thêm `RESEND_API_KEY` (và tùy chọn `EMAIL_FROM`).
+  3. Vào **TTKT Hub → Cài đặt → Thông báo Task & Gửi Email tự động** → chọn **`Vercel API + Resend`** → bật **Tự động gửi Email**.
+- **Cách B — Google Apps Script Gmail (Không cần mua tên miền):**
+  1. Vào [script.google.com](https://script.google.com) → dán hàm `doPost(e)` dùng `GmailApp.sendEmail(d.to, d.subject, d.text, { cc: d.cc, htmlBody: d.html })`.
+  2. Deploy dưới dạng **Web App** (Who has access: *Anyone*) → dán URL vào mục **`Webhook (Google Apps Script Gmail / n8n)`** trong Cài đặt.
+- *(Khi chưa bật gửi tự động, mọi thông báo vẫn có sẵn nút **`Mở Mail`** 1-click mở Gmail/Outlook điền sẵn người nhận, CC dự phòng, tiêu đề & nội dung.)*
+
+## Bước 4: Phân quyền RBAC & Nhập dữ liệu từ Google Sheets
 - **Phân quyền 4 cấp (`Leader`, `Vice-Leader`, `Member`, `Viewer`):**
   - Tài khoản đầu tiên đăng ký trên Supabase sẽ tự động nhận quyền **`Leader`**; các thành viên sau mặc định là **`Member`**.
   - Leader vào **Cài đặt, Phân quyền & Free Hosting → Quản lý tài khoản Cloud** để đổi quyền cho từng người.

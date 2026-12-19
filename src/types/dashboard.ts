@@ -67,6 +67,7 @@ export interface ProgramConfig {
   taskSections: string[];
   platforms: string[];
   enabledModules: Record<ModuleKey, boolean>;
+  notificationSettings?: NotificationSettings;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,6 +85,11 @@ export interface Member {
   role: MemberRole;
   track: MemberTrack;
   skills: string[];
+  backupContactName?: string;
+  backupPhone?: string;
+  backupEmail?: string;
+  backupChannel?: string;
+  backupNote?: string;
 }
 
 export interface CrossFollowItem {
@@ -112,6 +118,7 @@ export interface TaskItem {
   priority: TaskPriority;
   name: string;
   pic: string;
+  reviewer?: string;
   description: string;
   refLink: string;
   dateStart: string;
@@ -262,6 +269,62 @@ export interface AssetLink {
   accessNote: string;
 }
 
+export type NotificationEventType =
+  | 'task_assigned'
+  | 'task_due_soon'
+  | 'task_overdue'
+  | 'task_submitted'
+  | 'task_feedback'
+  | 'content_approval';
+
+export type NotificationEmailStatus = 'sent' | 'queued_local' | 'failed' | 'skipped';
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationEventType;
+  title: string;
+  message: string;
+  recipientName: string;
+  recipientEmail: string;
+  ccEmails: string[];
+  actorName: string;
+  relatedId?: string;
+  targetTab: ModuleKey;
+  createdAt: string;
+  read: boolean;
+  emailStatus: NotificationEmailStatus;
+  emailNote?: string;
+  emailSubject: string;
+  emailBody: string;
+  dedupeKey?: string;
+}
+
+export interface NotificationSettings {
+  autoEmailEnabled: boolean;
+  emailProvider: 'vercel_resend' | 'webhook' | 'mailto_only';
+  webhookUrl: string;
+  senderName: string;
+  remindDaysBefore: number;
+  ccBackupOnOverdue: boolean;
+  notifyOnAssign: boolean;
+  notifyOnSubmit: boolean;
+  notifyOnFeedback: boolean;
+  notifyOnDeadline: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  autoEmailEnabled: false,
+  emailProvider: 'vercel_resend',
+  webhookUrl: '',
+  senderName: 'TTKT Hub Bot',
+  remindDaysBefore: 2,
+  ccBackupOnOverdue: true,
+  notifyOnAssign: true,
+  notifyOnSubmit: true,
+  notifyOnFeedback: true,
+  notifyOnDeadline: true,
+};
+
 export interface ProgramData {
   config: ProgramConfig;
   members: Member[];
@@ -278,6 +341,7 @@ export interface ProgramData {
   expenses: ExpenseItem[];
   meetingMinutes: MeetingMinute[];
   assets: AssetLink[];
+  notifications?: NotificationItem[];
 }
 
 export interface AuthUser {

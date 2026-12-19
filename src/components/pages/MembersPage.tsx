@@ -9,6 +9,7 @@ import {
   Phone,
   Plus,
   Search,
+  ShieldPlus,
   Trash2,
   Upload,
   UserCheck,
@@ -56,10 +57,62 @@ const emptyCross = (defaultTeam = ''): CrossFollowItem => ({
 });
 
 export const MembersPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
+  const { user, activeProgram, updateActiveProgram, updateMemberBackupContact, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { members, crossFollow, config } = activeProgram;
   const [importOpen, setImportOpen] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [backupMemberId, setBackupMemberId] = useState('');
+  const [backupForm, setBackupForm] = useState({
+    backupContactName: '',
+    backupPhone: '',
+    backupEmail: '',
+    backupChannel: '',
+    backupNote: '',
+  });
+
+  const openMyBackupModal = (preferredId?: string) => {
+    const matched =
+      (preferredId && members.find((m) => m.id === preferredId)) ||
+      members.find(
+        (m) =>
+          (user?.email && m.email.toLowerCase() === user.email.toLowerCase()) ||
+          (user?.name && m.fullName.toLowerCase().includes(user.name.toLowerCase()))
+      ) ||
+      members[0];
+    if (!matched) {
+      notify('Chưa có thành viên nào trong danh sách.', 'info');
+      return;
+    }
+    setBackupMemberId(matched.id);
+    setBackupForm({
+      backupContactName: matched.backupContactName || '',
+      backupPhone: matched.backupPhone || '',
+      backupEmail: matched.backupEmail || '',
+      backupChannel: matched.backupChannel || '',
+      backupNote: matched.backupNote || '',
+    });
+    setBackupModalOpen(true);
+  };
+
+  const handleBackupMemberChange = (id: string) => {
+    setBackupMemberId(id);
+    const m = members.find((x) => x.id === id);
+    setBackupForm({
+      backupContactName: m?.backupContactName || '',
+      backupPhone: m?.backupPhone || '',
+      backupEmail: m?.backupEmail || '',
+      backupChannel: m?.backupChannel || '',
+      backupNote: m?.backupNote || '',
+    });
+  };
+
+  const saveMyBackup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!backupMemberId) return;
+    updateMemberBackupContact(backupMemberId, backupForm);
+    setBackupModalOpen(false);
+  };
 
   const [subTab, setSubTab] = useState<'members' | 'cross'>('members');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
@@ -200,6 +253,15 @@ export const MembersPage: React.FC = () => {
               >
                 <Download className="h-4 w-4" /> Xuất CSV
               </button>
+              {perms.canContribute && members.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openMyBackupModal()}
+                  className={secondaryBtnCls}
+                >
+                  <ShieldPlus className="h-4 w-4 brand-text" /> Liên lạc dự phòng của tôi
+                </button>
+              )}
               {perms.canManageMembers && (
                 <>
                   <button
@@ -404,6 +466,33 @@ export const MembersPage: React.FC = () => {
                         <span className="truncate">{m.email}</span>
                       </div>
                     )}
+                    {(m.backupPhone || m.backupEmail || m.backupChannel) ? (
+                      <div className="mt-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-2.5 py-2 text-[11px] text-amber-900 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2 font-bold">
+                          <span>Dự phòng{m.backupChannel ? ` (${m.backupChannel})` : ''}</span>
+                          {perms.canContribute && (
+                            <button
+                              type="button"
+                              onClick={() => openMyBackupModal(m.id)}
+                              className="text-[10px] font-bold underline cursor-pointer"
+                            >
+                              Cập nhật
+                            </button>
+                          )}
+                        </div>
+                        {m.backupPhone && <div>SĐT phụ: {m.backupPhone}</div>}
+                        {m.backupEmail && <div className="truncate">Mail phụ: {m.backupEmail}</div>}
+                        {m.backupNote && <div className="text-amber-700/90 italic">{m.backupNote}</div>}
+                      </div>
+                    ) : perms.canContribute ? (
+                      <button
+                        type="button"
+                        onClick={() => openMyBackupModal(m.id)}
+                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                      >
+                        <ShieldPlus className="h-3 w-3" /> + Thêm liên lạc dự phòng
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -665,6 +754,66 @@ export const MembersPage: React.FC = () => {
               onChange={(e) => setSkillsInput(e.target.value)}
             />
           </div>
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+            <p className="text-xs font-extrabold uppercase text-amber-800">
+              Liên lạc dự phòng (Dùng khi trễ hạn / cần báo gấp)
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Tên / Mối quan hệ (Zalo phụ, Bạn cùng phòng...)</label>
+                <input
+                  className={inputCls}
+                  value={editingMember.backupContactName || ''}
+                  onChange={(e) =>
+                    setEditingMember({ ...editingMember, backupContactName: e.target.value })
+                  }
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Kênh liên hệ dự phòng</label>
+                <input
+                  className={inputCls}
+                  placeholder="VD: Zalo / Telegram / SĐT phụ"
+                  value={editingMember.backupChannel || ''}
+                  onChange={(e) =>
+                    setEditingMember({ ...editingMember, backupChannel: e.target.value })
+                  }
+                />
+              </div>
+              <div>
+                <label className={labelCls}>SĐT dự phòng</label>
+                <input
+                  className={inputCls}
+                  value={editingMember.backupPhone || ''}
+                  onChange={(e) =>
+                    setEditingMember({ ...editingMember, backupPhone: e.target.value })
+                  }
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Email dự phòng (tự CC khi trễ hạn)</label>
+                <input
+                  type="email"
+                  className={inputCls}
+                  value={editingMember.backupEmail || ''}
+                  onChange={(e) =>
+                    setEditingMember({ ...editingMember, backupEmail: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Ghi chú liên lạc</label>
+              <input
+                className={inputCls}
+                placeholder="VD: Hay bận học sáng T3/T5, gọi thẳng nếu gấp..."
+                value={editingMember.backupNote || ''}
+                onChange={(e) =>
+                  setEditingMember({ ...editingMember, backupNote: e.target.value })
+                }
+              />
+            </div>
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={secondaryBtnCls} onClick={() => setMemberModalOpen(false)}>
               Hủy
@@ -768,6 +917,99 @@ export const MembersPage: React.FC = () => {
           notify(`Đã nhập thành công ${items.length} thành viên từ CSV!`);
         }}
       />
+
+      {/* Self-service Backup Contact Modal for ALL contributors */}
+      <Modal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        title="Cập nhật liên lạc dự phòng"
+        subtitle="Member có thể tự bổ sung SĐT, email hoặc kênh liên hệ phụ để Lead/Vice báo khi có việc gấp hoặc sắp trễ hạn."
+      >
+        <form onSubmit={saveMyBackup} className="space-y-4">
+          <div>
+            <label className={labelCls}>Chọn hồ sơ thành viên *</label>
+            <select
+              className={inputCls}
+              value={backupMemberId}
+              onChange={(e) => handleBackupMemberChange(e.target.value)}
+            >
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName} ({m.role} · {m.track})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Tên liên lạc / Mối quan hệ</label>
+              <input
+                className={inputCls}
+                placeholder="VD: Zalo phụ, Bạn cùng phòng"
+                value={backupForm.backupContactName}
+                onChange={(e) =>
+                  setBackupForm({ ...backupForm, backupContactName: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Kênh dự phòng</label>
+              <input
+                className={inputCls}
+                placeholder="VD: Telegram / Zalo / SMS"
+                value={backupForm.backupChannel}
+                onChange={(e) =>
+                  setBackupForm({ ...backupForm, backupChannel: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label className={labelCls}>SĐT dự phòng</label>
+              <input
+                className={inputCls}
+                placeholder="09xx xxx xxx"
+                value={backupForm.backupPhone}
+                onChange={(e) =>
+                  setBackupForm({ ...backupForm, backupPhone: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Email dự phòng (tự CC khi trễ hạn)</label>
+              <input
+                type="email"
+                className={inputCls}
+                placeholder="backup@gmail.com"
+                value={backupForm.backupEmail}
+                onChange={(e) =>
+                  setBackupForm({ ...backupForm, backupEmail: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Ghi chú khung giờ liên hệ</label>
+            <input
+              className={inputCls}
+              placeholder="VD: Gọi trực tiếp nếu nhắn 1 tiếng chưa rep..."
+              value={backupForm.backupNote}
+              onChange={(e) => setBackupForm({ ...backupForm, backupNote: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              className={secondaryBtnCls}
+              onClick={() => setBackupModalOpen(false)}
+            >
+              Hủy
+            </button>
+            <button type="submit" className={primaryBtnCls}>
+              Lưu liên lạc dự phòng
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AuthUser, ProgramData, SyncStatus } from '../types/dashboard';
+import { AuthUser, Member, NotificationItem, ProgramData, SyncStatus } from '../types/dashboard';
 import {
   CreateBlankProgramInput,
   createBlankProgram,
@@ -18,6 +18,7 @@ import {
   writeLocalUser,
 } from '../lib/storage';
 import { getSupabaseClient, getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
+import { createDeadlineNotifications, dispatchNotificationEmail } from '../lib/notifications';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
 interface ToastMessage {
@@ -52,6 +53,20 @@ interface WorkspaceContextValue {
   signOut: () => Promise<void>;
   configureSupabase: (url: string, anonKey: string) => Promise<{ ok: boolean; message: string }>;
   refreshFromCloud: () => Promise<void>;
+  notifications: NotificationItem[];
+  unreadCount: number;
+  pushNotification: (
+    input: Omit<NotificationItem, 'id' | 'createdAt' | 'read' | 'emailStatus'> & { sendEmail?: boolean }
+  ) => Promise<NotificationItem>;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  clearNotifications: () => void;
+  runDeadlineScan: (showToast?: boolean) => Promise<number>;
+  resendNotificationEmail: (id: string) => Promise<void>;
+  updateMemberBackupContact: (
+    memberId: string,
+    patch: Pick<Member, 'backupContactName' | 'backupPhone' | 'backupEmail' | 'backupChannel' | 'backupNote'>
+  ) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -508,6 +523,154 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [notify]
   );
 
+  const notifications = useMemo(
+    () => activeProgram.notifications || [],
+    [activeProgram.notifications]
+  );
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const pushNotification = useCallback(
+    async (
+      input: Omit<NotificationItem, 'id' | 'createdAt' | 'read' | 'emailStatus'> & { sendEmail?: boolean }
+    ): Promise<NotificationItem> => {
+      const { sendEmail = true, ...rest } = input;
+      const dispatch = sendEmail
+        ? await dispatchNotificationEmail(rest, activeProgram.config)
+        : { emailStatus: 'skipped' as const, emailNote: 'Không gửi email' };
+
+      const item: NotificationItem = {
+        ...rest,
+        id: uid('ntf'),
+        createdAt: new Date().toISOString(),
+        read: false,
+        emailStatus: dispatch.emailStatus,
+        emailNote: rest.emailNote || dispatch.emailNote,
+      };
+
+      updateActiveProgram((prev) => ({
+        ...prev,
+        notifications: [item, ...(prev.notifications || [])].slice(0, 100),
+      }));
+
+      return item;
+    },
+    [activeProgram.config, updateActiveProgram]
+  );
+
+  const markNotificationRead = useCallback(
+    (id: string) => {
+      updateActiveProgram((prev) => ({
+        ...prev,
+        notifications: (prev.notifications || []).map((n) =>
+          n.id === id ? { ...n, read: true } : n
+        ),
+      }));
+    },
+    [updateActiveProgram]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    updateActiveProgram((prev) => ({
+      ...prev,
+      notifications: (prev.notifications || []).map((n) => ({ ...n, read: true })),
+    }));
+    notify('Đã đánh dấu đã đọc tất cả thông báo.', 'info');
+  }, [notify, updateActiveProgram]);
+
+  const clearNotifications = useCallback(() => {
+    updateActiveProgram((prev) => ({
+      ...prev,
+      notifications: [],
+    }));
+    notify('Đã xóa lịch sử thông báo.', 'info');
+  }, [notify, updateActiveProgram]);
+
+  const runDeadlineScan = useCallback(
+    async (showToast = true): Promise<number> => {
+      const actor = user?.name || 'TTKT Hub Bot';
+      const fresh = createDeadlineNotifications(activeProgram, actor);
+      if (fresh.length === 0) {
+        if (showToast) notify('Không có task sắp hết hạn / trễ hạn mới hôm nay.', 'info');
+        return 0;
+      }
+
+      const enriched: NotificationItem[] = [];
+      for (const n of fresh) {
+        const res = await dispatchNotificationEmail(n, activeProgram.config);
+        enriched.push({
+          ...n,
+          emailStatus: res.emailStatus,
+          emailNote: n.emailNote ? `${n.emailNote} · ${res.emailNote}` : res.emailNote,
+        });
+      }
+
+      updateActiveProgram((prev) => {
+        const existingKeys = new Set(
+          (prev.notifications || []).map((x) => x.dedupeKey).filter(Boolean)
+        );
+        const deduped = enriched.filter((x) => !x.dedupeKey || !existingKeys.has(x.dedupeKey));
+        return {
+          ...prev,
+          notifications: [...deduped, ...(prev.notifications || [])].slice(0, 100),
+        };
+      });
+
+      if (showToast) {
+        notify(`Đã tạo ${enriched.length} nhắc hạn task hôm nay!`);
+      }
+      return enriched.length;
+    },
+    [activeProgram, notify, updateActiveProgram, user?.name]
+  );
+
+  const resendNotificationEmail = useCallback(
+    async (id: string) => {
+      const target = (activeProgram.notifications || []).find((n) => n.id === id);
+      if (!target) return;
+      const res = await dispatchNotificationEmail(target, activeProgram.config);
+      updateActiveProgram((prev) => ({
+        ...prev,
+        notifications: (prev.notifications || []).map((n) =>
+          n.id === id ? { ...n, emailStatus: res.emailStatus, emailNote: res.emailNote } : n
+        ),
+      }));
+      notify(
+        res.emailStatus === 'sent'
+          ? `Đã gửi email tới ${target.recipientEmail}`
+          : res.emailNote,
+        res.emailStatus === 'sent' ? 'success' : 'info'
+      );
+    },
+    [activeProgram.config, activeProgram.notifications, notify, updateActiveProgram]
+  );
+
+  const updateMemberBackupContact = useCallback(
+    (
+      memberId: string,
+      patch: Pick<Member, 'backupContactName' | 'backupPhone' | 'backupEmail' | 'backupChannel' | 'backupNote'>
+    ) => {
+      updateActiveProgram((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => (m.id === memberId ? { ...m, ...patch } : m)),
+      }));
+      notify('Đã cập nhật liên lạc dự phòng thành công!');
+    },
+    [notify, updateActiveProgram]
+  );
+
+  // Auto-scan deadlines once per program per session after login
+  const scannedProgramRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!user) return;
+    const pid = activeProgram.config.id;
+    if (scannedProgramRef.current.has(pid)) return;
+    scannedProgramRef.current.add(pid);
+    void runDeadlineScan(false);
+  }, [activeProgram.config.id, runDeadlineScan, user]);
+
   const value: WorkspaceContextValue = {
     user,
     authLoading,
@@ -534,6 +697,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     signOut,
     configureSupabase,
     refreshFromCloud,
+    notifications,
+    unreadCount,
+    pushNotification,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
+    runDeadlineScan,
+    resendNotificationEmail,
+    updateMemberBackupContact,
   };
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

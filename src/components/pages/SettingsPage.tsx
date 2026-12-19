@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   CheckCircle2,
   Cloud,
   Copy,
   Database,
   Download,
   Lock,
+  Mail,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -15,10 +17,11 @@ import {
   Upload,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { AuthUser, ModuleKey } from '../../types/dashboard';
+import { AuthUser, ModuleKey, NotificationSettings } from '../../types/dashboard';
 import { NAV_ITEMS } from '../Sidebar';
 import { COLOR_PRESETS } from '../CreateProgramModal';
 import { getSupabaseClient, getSupabaseConfig } from '../../lib/supabase';
+import { getNotificationSettings } from '../../lib/notifications';
 import { PERMISSION_MATRIX, ROLE_META, getPermissions } from '../../lib/permissions';
 import {
   Badge,
@@ -35,6 +38,7 @@ export const SettingsPage: React.FC = () => {
     activeProgram,
     programs,
     updateActiveProgram,
+    pushNotification,
     duplicateProgramStructure,
     deleteProgram,
     resetSampleProgram,
@@ -135,6 +139,42 @@ export const SettingsPage: React.FC = () => {
   const [sbKey, setSbKey] = useState(existingSb.anonKey);
   const [sbTesting, setSbTesting] = useState(false);
   const [sbMsg, setSbMsg] = useState<{ text: string; ok: boolean } | null>(null);
+
+  const notifCfg = getNotificationSettings(config);
+  const updateNotifCfg = (patch: Partial<NotificationSettings>) => {
+    updateActiveProgram((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        notificationSettings: {
+          ...getNotificationSettings(prev.config),
+          ...patch,
+        },
+      },
+    }));
+  };
+
+  const handleTestEmail = async () => {
+    const recipient = user?.email || activeProgram.members[0]?.email || '';
+    const res = await pushNotification({
+      type: 'task_assigned',
+      title: `[${config.code}] Email thử nghiệm từ TTKT Hub`,
+      message: 'Đây là thông báo kiểm tra hệ thống gửi email tự động & nhắc hạn.',
+      recipientName: user?.name || 'Thành viên test',
+      recipientEmail: recipient,
+      ccEmails: [],
+      actorName: user?.name || 'TTKT Hub Bot',
+      targetTab: 'settings',
+      emailSubject: `[${config.code}] Test thông báo email tự động`,
+      emailBody: 'Xin chào!\nHệ thống thông báo task của TTKT Hub đã sẵn sàng hoạt động.',
+    });
+    notify(
+      res.emailStatus === 'sent'
+        ? `Đã gửi email test thành công tới ${recipient}!`
+        : `Đã tạo thông báo test! (${res.emailNote})`,
+      res.emailStatus === 'sent' ? 'success' : 'info'
+    );
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -498,7 +538,112 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. RBAC Permission Matrix & Cloud Role Manager */}
+      {/* 4. Automated Task Notifications & Email */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell className="h-5 w-5 brand-text" />
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Thông báo Task & Gửi Email tự động
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tự nhắc giao task, sắp hết hạn, trễ hạn (CC email dự phòng), khi member nộp bài hoặc khi Lead/Vice feedback.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleTestEmail()}
+            className={secondaryBtnCls}
+          >
+            <Mail className="h-4 w-4" /> Gửi thông báo test
+          </button>
+        </div>
+
+        <fieldset disabled={!perms.canManagePrograms} className="space-y-4 disabled:opacity-75">
+          <div className="grid gap-4 md:grid-cols-3">
+            <div>
+              <label className={labelCls}>Chế độ gửi Email</label>
+              <select
+                className={inputCls}
+                value={notifCfg.emailProvider}
+                onChange={(e) =>
+                  updateNotifCfg({
+                    emailProvider: e.target.value as NotificationSettings['emailProvider'],
+                  })
+                }
+              >
+                <option value="vercel_resend">Vercel API + Resend (3.000 mail/tháng free)</option>
+                <option value="webhook">Webhook (Google Apps Script Gmail / n8n)</option>
+                <option value="mailto_only">Chỉ tạo nút Mở Mail nhanh</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Tên người gửi</label>
+              <input
+                className={inputCls}
+                value={notifCfg.senderName}
+                onChange={(e) => updateNotifCfg({ senderName: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Nhắc trước hạn (số ngày)</label>
+              <input
+                type="number"
+                min={0}
+                max={14}
+                className={inputCls}
+                value={notifCfg.remindDaysBefore}
+                onChange={(e) =>
+                  updateNotifCfg({ remindDaysBefore: Math.max(0, Number(e.target.value) || 0) })
+                }
+              />
+            </div>
+          </div>
+
+          {notifCfg.emailProvider === 'webhook' && (
+            <div>
+              <label className={labelCls}>Webhook URL (Google Apps Script Web App URL)</label>
+              <input
+                type="url"
+                className={inputCls}
+                placeholder="https://script.google.com/macros/s/.../exec"
+                value={notifCfg.webhookUrl}
+                onChange={(e) => updateNotifCfg({ webhookUrl: e.target.value })}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-xs font-semibold text-slate-700">
+            {[
+              { key: 'autoEmailEnabled', label: 'Bật tự động gửi Email khi có sự kiện' },
+              { key: 'ccBackupOnOverdue', label: 'Tự CC email dự phòng khi task trễ hạn' },
+              { key: 'notifyOnAssign', label: 'Báo P.I.C khi được giao task mới' },
+              { key: 'notifyOnSubmit', label: 'Báo Lead/Vice khi Member nộp bài / chờ duyệt' },
+              { key: 'notifyOnFeedback', label: 'Báo P.I.C khi có Feedback mới' },
+              { key: 'notifyOnDeadline', label: 'Quét & nhắc task sắp hết hạn / trễ hạn' },
+            ].map((opt) => (
+              <label
+                key={opt.key}
+                className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(notifCfg[opt.key as keyof NotificationSettings])}
+                  onChange={(e) =>
+                    updateNotifCfg({ [opt.key]: e.target.checked } as Partial<NotificationSettings>)
+                  }
+                  className="h-4 w-4 accent-[var(--brand-primary)]"
+                />
+                <span>{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      {/* 5. RBAC Permission Matrix & Cloud Role Manager */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

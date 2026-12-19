@@ -1,5 +1,6 @@
 import {
   DEFAULT_ENABLED_MODULES,
+  DEFAULT_NOTIFICATION_SETTINGS,
   GuidelineItem,
   ProgramConfig,
   ProgramData,
@@ -251,6 +252,7 @@ export function createSampleProgram(): ProgramData {
     ],
     platforms: ['Fanpage', 'TikTok', 'Instagram', 'Story / Live Update', 'YouTube'],
     enabledModules: { ...DEFAULT_ENABLED_MODULES },
+    notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS },
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -269,6 +271,11 @@ export function createSampleProgram(): ProgramData {
       role: 'Leader' as const,
       track: 'Cả hai' as const,
       skills: ['Điều phối tổng', 'Kỹ thuật chính', 'Duyệt nội dung'],
+      backupContactName: 'Zalo cá nhân dự phòng',
+      backupPhone: '0900 900 001',
+      backupEmail: 'quan.backup@ttkt.local',
+      backupChannel: 'Zalo / Telegram',
+      backupNote: 'Gọi trực tiếp nếu gấp trước giờ G',
     },
     {
       id: 'm2',
@@ -283,6 +290,11 @@ export function createSampleProgram(): ProgramData {
       role: 'Vice-Leader' as const,
       track: 'Kỹ thuật' as const,
       skills: ['LED Visual', 'Motion', 'Thiết kế Key Visual'],
+      backupContactName: 'Bạn cùng phòng',
+      backupPhone: '0900 900 002',
+      backupEmail: 'vy.backup@ttkt.local',
+      backupChannel: 'Zalo phụ',
+      backupNote: 'Hay bận lớp sáng T3, T5',
     },
     {
       id: 'm3',
@@ -297,6 +309,11 @@ export function createSampleProgram(): ProgramData {
       role: 'Vice-Leader' as const,
       track: 'Truyền thông' as const,
       skills: ['Live Update', 'Biên tập', 'Quản trị thiết bị'],
+      backupContactName: 'Email trường',
+      backupPhone: '0900 900 003',
+      backupEmail: 'anh.backup@ttkt.local',
+      backupChannel: 'Email phụ',
+      backupNote: '',
     },
     {
       id: 'm4',
@@ -325,6 +342,11 @@ export function createSampleProgram(): ProgramData {
       role: 'Member' as const,
       track: 'Truyền thông' as const,
       skills: ['Copywriting', 'Content Plan', 'Chụp ảnh'],
+      backupContactName: 'Zalo phụ',
+      backupPhone: '0900 900 005',
+      backupEmail: 'linh.backup@ttkt.local',
+      backupChannel: 'Zalo / SĐT phụ',
+      backupNote: 'Nhắn Zalo nhanh hơn Messenger',
     },
     {
       id: 'm6',
@@ -420,6 +442,7 @@ export function createSampleProgram(): ProgramData {
       priority: 'High' as const,
       name: 'Hoàn thiện Bộ nhận diện chính thức (Key Visual)',
       pic: 'Nguyễn Thảo Vy',
+      reviewer: 'Trần Minh Quân',
       description: 'Xuất đầy đủ bản dọc, ngang, template công bố cá nhân / đội thi / nhà tài trợ.',
       refLink: '',
       dateStart: subtractDays(today, 6),
@@ -436,6 +459,7 @@ export function createSampleProgram(): ProgramData {
       priority: 'High' as const,
       name: 'Kịch bản Viral Clip khởi động sự kiện',
       pic: 'Võ Khánh Linh',
+      reviewer: 'Lê Ngọc Anh',
       description: 'Lên outline 60–90s theo mood & tone năng động, có danh sách đạo cụ và phân cảnh quay.',
       refLink: '',
       dateStart: subtractDays(today, 4),
@@ -452,6 +476,7 @@ export function createSampleProgram(): ProgramData {
       priority: 'High' as const,
       name: 'Tổng hợp Visual LED & nhạc sân khấu Gala',
       pic: 'Phạm Hoàng Nam',
+      reviewer: 'Nguyễn Thảo Vy',
       description: 'Thu file từ các đội diễn, chuẩn hóa tỉ lệ 16:9, kiểm tra âm lượng đồng đều.',
       refLink: '',
       dateStart: subtractDays(today, 2),
@@ -1092,6 +1117,7 @@ export function createSampleProgram(): ProgramData {
     expenses,
     meetingMinutes,
     assets,
+    notifications: [],
   };
 }
 
@@ -1138,6 +1164,7 @@ export function createBlankProgram(input: CreateBlankProgramInput): ProgramData 
     ],
     platforms: ['Fanpage', 'TikTok', 'Instagram', 'Story / Live Update', 'YouTube'],
     enabledModules: { ...DEFAULT_ENABLED_MODULES },
+    notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS },
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -1165,5 +1192,6 @@ export function createBlankProgram(input: CreateBlankProgramInput): ProgramData 
     expenses: [],
     meetingMinutes: [],
     assets: [],
+    notifications: [],
   };
 }

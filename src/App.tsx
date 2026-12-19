@@ -1,10 +1,18 @@
 import React, { useState } from 'react';
-import { Menu } from 'lucide-react';
+import {
+  Bell,
+  CalendarClock,
+  CheckSquare,
+  LayoutDashboard,
+  Megaphone,
+  Menu,
+} from 'lucide-react';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { ModuleKey } from './types/dashboard';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, NAV_ITEMS } from './components/Sidebar';
 import { AuthModal } from './components/AuthModal';
 import { CreateProgramModal } from './components/CreateProgramModal';
+import { NotificationDrawer } from './components/NotificationDrawer';
 import { Toast } from './components/ui/Modal';
 import { OverviewPage } from './components/pages/OverviewPage';
 import { MembersPage } from './components/pages/MembersPage';
@@ -18,11 +26,20 @@ import { FinancePage } from './components/pages/FinancePage';
 import { ResourcesPage } from './components/pages/ResourcesPage';
 import { SettingsPage } from './components/pages/SettingsPage';
 
+const MOBILE_BOTTOM_TABS: { key: ModuleKey | 'more'; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { key: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+  { key: 'tasks', label: 'Task', icon: CheckSquare },
+  { key: 'content', label: 'Content', icon: Megaphone },
+  { key: 'schedule', label: 'Lịch họp', icon: CalendarClock },
+  { key: 'more', label: 'Menu', icon: Menu },
+];
+
 const DashboardShell: React.FC = () => {
-  const { user, authLoading, activeProgram, toast } = useWorkspace();
+  const { user, authLoading, activeProgram, toast, unreadCount } = useWorkspace();
   const [activeTab, setActiveTab] = useState<ModuleKey>('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   if (authLoading) {
     return (
@@ -40,6 +57,8 @@ const DashboardShell: React.FC = () => {
       </>
     );
   }
+
+  const activeNavLabel = NAV_ITEMS.find((i) => i.key === activeTab)?.label || 'TTKT Hub';
 
   const renderPage = () => {
     switch (activeTab) {
@@ -81,30 +100,86 @@ const DashboardShell: React.FC = () => {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile top header */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
-            aria-label="Mở menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="min-w-0 text-center">
-            <p className="truncate text-sm font-extrabold text-slate-900">
-              [{activeProgram.config.code}] TTKT Hub
-            </p>
+        {/* Universal Sticky Top Bar (Desktop utility + Mobile header) */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden cursor-pointer"
+              aria-label="Mở menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold text-slate-900">
+                <span className="brand-text mr-1.5">[{activeProgram.config.code}]</span>
+                <span className="hidden sm:inline">{activeProgram.config.name}</span>
+                <span className="sm:hidden">{activeNavLabel}</span>
+              </p>
+            </div>
           </div>
-          <div className="w-8" />
+
+          <div className="flex items-center gap-2">
+            <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600 sm:inline-flex">
+              {user.role}
+            </span>
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              aria-label="Mở trung tâm thông báo"
+              className="relative inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+            >
+              <Bell className="h-4 w-4" />
+              <span className="hidden sm:inline">Thông báo</span>
+              {unreadCount > 0 && (
+                <span className="brand-bg absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white shadow-xs">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
         </header>
 
         {/* Main Workspace */}
-        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8">
           {renderPage()}
         </main>
       </div>
 
+      {/* Mobile Bottom Navigation Bar (Note #1) */}
+      <nav
+        aria-label="Điều hướng nhanh di động"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 pt-1.5 backdrop-blur lg:hidden"
+      >
+        {MOBILE_BOTTOM_TABS.map((item) => {
+          const Icon = item.icon;
+          const isMore = item.key === 'more';
+          const isActive = !isMore && activeTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                if (isMore) setMobileOpen(true);
+                else setActiveTab(item.key as ModuleKey);
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                isActive ? 'brand-text' : 'text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <NotificationDrawer
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        onNavigate={setActiveTab}
+      />
       <CreateProgramModal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}

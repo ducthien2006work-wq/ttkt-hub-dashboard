@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bell,
   CheckSquare,
   Download,
   ExternalLink,
@@ -25,6 +26,12 @@ import {
   toLocalDateString,
   uid,
 } from '../../lib/utils';
+import {
+  collectRecipientEmails,
+  findMemberByName,
+  getCoreReviewers,
+  getNotificationSettings,
+} from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { exportTasksCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
@@ -60,6 +67,7 @@ const emptyTask = (defaultSection: string): TaskItem => ({
   priority: 'Medium',
   name: '',
   pic: '',
+  reviewer: '',
   description: '',
   refLink: '',
   dateStart: toLocalDateString(),
@@ -72,9 +80,11 @@ const emptyTask = (defaultSection: string): TaskItem => ({
 });
 
 export const TasksPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
+  const { user, activeProgram, updateActiveProgram, pushNotification, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { tasks, members, config } = activeProgram;
+  const notifSettings = getNotificationSettings(config);
+  const coreReviewers = useMemo(() => getCoreReviewers(members), [members]);
   const [importOpen, setImportOpen] = useState(false);
 
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
@@ -110,6 +120,7 @@ export const TasksPage: React.FC = () => {
   const openAdd = (presetStatus?: TaskStatus) => {
     const fresh = emptyTask(config.taskSections[0] || 'Core Team');
     if (presetStatus) fresh.status = presetStatus;
+    if (coreReviewers[0]) fresh.reviewer = coreReviewers[0].fullName;
     setEditing(fresh);
     setModalOpen(true);
   };
@@ -119,9 +130,152 @@ export const TasksPage: React.FC = () => {
     setModalOpen(true);
   };
 
+  const notifyTaskAssigned = (task: TaskItem) => {
+    if (!notifSettings.notifyOnAssign || !task.pic) return;
+    const m = findMemberByName(members, task.pic);
+    const { primary, backup } = collectRecipientEmails(m);
+    const subject = `[${config.code}] Bạn được giao task mới: ${task.name}`;
+    const body = [
+      `Xin chào ${task.pic},`,
+      ``,
+      `Bạn vừa được giao task mới trong chương trình ${config.name}:`,
+      `• Task: ${task.name} (${task.section})`,
+      `• Mức ưu tiên: ${task.priority}`,
+      `• Deadline: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : 'Chưa đặt'}`,
+      task.reviewer ? `• Người duyệt (In-charge): ${task.reviewer}` : '',
+      task.description ? `• Mô tả: ${task.description}` : '',
+      ``,
+      `Vui lòng xác nhận nhận task và chuyển trạng thái sang "Đang làm" trên TTKT Hub.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    void pushNotification({
+      type: 'task_assigned',
+      title: subject,
+      message: `${user?.name || 'Core Team'} đã giao cho ${task.pic} • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`,
+      recipientName: task.pic,
+      recipientEmail: primary || backup,
+      ccEmails: [],
+      actorName: user?.name || 'Core Team',
+      relatedId: task.id,
+      targetTab: 'tasks',
+      emailSubject: subject,
+      emailBody: body,
+    });
+  };
+
+  const notifyTaskSubmitted = (task: TaskItem, reason: string) => {
+    if (!notifSettings.notifyOnSubmit) return;
+    const targetReviewer = task.reviewer ? findMemberByName(members, task.reviewer) : undefined;
+    const fallbackList = coreReviewers;
+    const mainRecipient = targetReviewer || fallbackList[0];
+    const ccEmails = targetReviewer
+      ? []
+      : fallbackList.slice(1).map((r) => r.email).filter((e) => e && e.includes('@'));
+
+    const recipientName = mainRecipient?.fullName || task.reviewer || 'Leader / Vice-Leader';
+    const recipientEmail = mainRecipient?.email || '';
+    const subject = `[${config.code}] Cần duyệt task: ${task.name}`;
+    const body = [
+      `Xin chào ${recipientName},`,
+      ``,
+      `Thành viên ${user?.name || task.pic || 'Member'} vừa cập nhật task "${task.name}":`,
+      `• Lý do thông báo: ${reason}`,
+      `• Trạng thái hiện tại: ${task.status}`,
+      task.outputLink ? `• Link sản phẩm (Output): ${task.outputLink}` : '• Chưa gắn link Output.',
+      ``,
+      `Vui lòng kiểm tra và feedback trong vòng 24h theo quy chế TTKT nhé!`,
+    ].join('\n');
+
+    void pushNotification({
+      type: 'task_submitted',
+      title: subject,
+      message: `${user?.name || task.pic}: ${reason}${task.outputLink ? ' (đã đính link Output)' : ''}`,
+      recipientName,
+      recipientEmail,
+      ccEmails,
+      actorName: user?.name || task.pic,
+      relatedId: task.id,
+      targetTab: 'tasks',
+      emailSubject: subject,
+      emailBody: body,
+    });
+  };
+
+  const notifyTaskFeedback = (task: TaskItem) => {
+    if (!notifSettings.notifyOnFeedback || !task.pic) return;
+    const m = findMemberByName(members, task.pic);
+    const { primary, backup } = collectRecipientEmails(m);
+    const ccEmails = task.feedbackStatus === 'Cần sửa' && backup && backup !== primary ? [backup] : [];
+    const subject = `[${config.code}] Feedback (${task.feedbackStatus}): ${task.name}`;
+    const body = [
+      `Xin chào ${task.pic},`,
+      ``,
+      `${user?.name || 'Lead/Vice'} vừa cập nhật feedback cho task "${task.name}":`,
+      `• Trạng thái Feedback: ${task.feedbackStatus}`,
+      task.feedbackNote ? `• Nội dung góp ý: ${task.feedbackNote}` : '',
+      ``,
+      `Vui lòng kiểm tra và chỉnh sửa theo đúng quy chế (trong 24h) nếu cần.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    void pushNotification({
+      type: 'task_feedback',
+      title: subject,
+      message: `Feedback: ${task.feedbackStatus}${task.feedbackNote ? ` — ${task.feedbackNote}` : ''}`,
+      recipientName: task.pic,
+      recipientEmail: primary || backup,
+      ccEmails,
+      actorName: user?.name || 'Core Team',
+      relatedId: task.id,
+      targetTab: 'tasks',
+      emailSubject: subject,
+      emailBody: body,
+    });
+  };
+
+  const remindTaskNow = (task: TaskItem) => {
+    const m = findMemberByName(members, task.pic);
+    const { primary, backup } = collectRecipientEmails(m);
+    const meta = getDeadlineMeta(task.deadlineFinal, task.status === 'Done');
+    const isLate = meta.tone === 'late';
+    const ccEmails = isLate && notifSettings.ccBackupOnOverdue && backup && backup !== primary ? [backup] : [];
+    const subject = `[${config.code}] Nhắc hạn task (${meta.label}): ${task.name}`;
+    const body = [
+      `Xin chào ${task.pic || 'bạn'},`,
+      ``,
+      `${user?.name || 'Core Team'} nhắc tiến độ cho task "${task.name}":`,
+      `• Tình trạng hạn: ${meta.label} (${formatShortDate(task.deadlineFinal)})`,
+      `• Status hiện tại: ${task.status}`,
+      isLate && ccEmails.length > 0 ? `• Đã CC liên lạc dự phòng: ${ccEmails.join(', ')}` : '',
+      ``,
+      `Bạn cập nhật sớm hoặc nhắn Lead/Vice nếu gặp khó khăn nhé!`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    void pushNotification({
+      type: isLate ? 'task_overdue' : 'task_due_soon',
+      title: subject,
+      message: `Đã gửi nhắc hạn tới ${task.pic || 'P.I.C'} (${meta.label})`,
+      recipientName: task.pic || 'Thành viên',
+      recipientEmail: primary || backup,
+      ccEmails,
+      actorName: user?.name || 'Core Team',
+      relatedId: task.id,
+      targetTab: 'tasks',
+      emailSubject: subject,
+      emailBody: body,
+    });
+    notify(`Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`);
+  };
+
   const saveTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing.name.trim()) return;
+    const prevTask = editing.id ? tasks.find((t) => t.id === editing.id) : undefined;
     const saved: TaskItem = {
       ...editing,
       id: editing.id || uid('t'),
@@ -134,15 +288,50 @@ export const TasksPage: React.FC = () => {
         tasks: exists ? prev.tasks.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev.tasks],
       };
     });
-    notify(editing.id ? 'Đã cập nhật task.' : 'Đã thêm task mới.');
+
+    if (!prevTask || prevTask.pic !== saved.pic) {
+      notifyTaskAssigned(saved);
+    }
+    if (
+      prevTask &&
+      (prevTask.outputLink !== saved.outputLink ||
+        (prevTask.status !== saved.status &&
+          (saved.status === 'Chờ duyệt' || saved.status === 'Đã sửa theo feedback')))
+    ) {
+      const reason =
+        prevTask.outputLink !== saved.outputLink && saved.outputLink
+          ? 'Đính kèm link Output mới'
+          : `Chuyển trạng thái sang "${saved.status}"`;
+      notifyTaskSubmitted(saved, reason);
+    }
+    if (
+      prevTask &&
+      (prevTask.feedbackStatus !== saved.feedbackStatus || prevTask.feedbackNote !== saved.feedbackNote) &&
+      perms.canGiveFeedback
+    ) {
+      notifyTaskFeedback(saved);
+    }
+
+    notify(editing.id ? 'Đã cập nhật task & gửi thông báo liên quan.' : 'Đã thêm task & gửi thông báo giao việc.');
     setModalOpen(false);
   };
 
   const updateInline = (id: string, patch: Partial<TaskItem>) => {
+    const prevTask = tasks.find((t) => t.id === id);
     updateActiveProgram((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
     }));
+    if (!prevTask) return;
+    const updated = { ...prevTask, ...patch };
+    if (patch.status && (patch.status === 'Chờ duyệt' || patch.status === 'Đã sửa theo feedback') && prevTask.status !== patch.status) {
+      notifyTaskSubmitted(updated, `Chuyển trạng thái sang "${patch.status}"`);
+      notify(`Đã báo ${updated.reviewer || 'Lead/Vice-Leader'} kiểm tra task!`, 'info');
+    }
+    if (patch.feedbackStatus && prevTask.feedbackStatus !== patch.feedbackStatus) {
+      notifyTaskFeedback(updated);
+      notify(`Đã gửi thông báo feedback (${patch.feedbackStatus}) tới ${updated.pic || 'P.I.C'}!`, 'info');
+    }
   };
 
   const deleteTask = (id: string) => {
@@ -294,8 +483,106 @@ export const TasksPage: React.FC = () => {
           }
         />
       ) : viewMode === 'table' ? (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
-          <table className="w-full min-w-[940px] text-left text-sm">
+        <>
+          {/* Mobile stacked Task Cards (Note #1) */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((t) => {
+              const meta = getDeadlineMeta(t.deadlineFinal, t.status === 'Done');
+              return (
+                <div key={t.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
+                      <Badge tone="slate">{t.section}</Badge>
+                      <Badge tone={deadlineTone(meta.tone)}>{meta.label}</Badge>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      {perms.canGiveFeedback && t.status !== 'Done' && (
+                        <button
+                          type="button"
+                          onClick={() => remindTaskNow(t)}
+                          title="Nhắc hạn P.I.C"
+                          className="rounded-lg p-1.5 text-amber-600 bg-amber-50 hover:bg-amber-100 cursor-pointer"
+                        >
+                          <Bell className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {perms.canContribute && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(t)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {perms.canDeleteRecords && (
+                        <button
+                          type="button"
+                          onClick={() => deleteTask(t.id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">{t.name}</h3>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      P.I.C: <strong className="text-slate-700">{t.pic || '—'}</strong>
+                      {t.reviewer ? ` • Duyệt: ${t.reviewer}` : ''}
+                    </p>
+                    {t.feedbackNote && (
+                      <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                        FB: {t.feedbackNote}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      disabled={!perms.canGiveFeedback}
+                      value={t.feedbackStatus}
+                      onChange={(e) =>
+                        updateInline(t.id, { feedbackStatus: e.target.value as FeedbackStatus })
+                      }
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
+                    >
+                      {FEEDBACK_LIST.map((fb) => (
+                        <option key={fb} value={fb}>{fb}</option>
+                      ))}
+                    </select>
+                    <select
+                      disabled={!perms.canContribute}
+                      value={t.status}
+                      onChange={(e) =>
+                        updateInline(t.id, { status: e.target.value as TaskStatus })
+                      }
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                    >
+                      {STATUS_LIST.map((st) => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {t.outputLink && (
+                    <a
+                      href={safeUrl(t.outputLink)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold brand-text hover:underline"
+                    >
+                      Mở link Output <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop/Tablet full table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:block">
+            <table className="w-full min-w-[940px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-3.5 py-3">Phân ban</th>
@@ -382,6 +669,16 @@ export const TasksPage: React.FC = () => {
                       )}
                     </td>
                     <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                      {perms.canGiveFeedback && t.status !== 'Done' && (
+                        <button
+                          type="button"
+                          onClick={() => remindTaskNow(t)}
+                          title="Gửi nhắc hạn tới P.I.C"
+                          className="mr-1 rounded-lg p-1.5 text-amber-600 hover:bg-amber-50 cursor-pointer"
+                        >
+                          <Bell className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       {perms.canContribute && (
                         <button
                           type="button"
@@ -407,14 +704,15 @@ export const TasksPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        </>
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-3">
+        <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3">
           {STATUS_LIST.map((colStatus) => {
             const colTasks = filtered.filter((t) => t.status === colStatus);
             return (
               <div
                 key={colStatus}
-                className="flex w-72 shrink-0 flex-col rounded-2xl border border-slate-200 bg-slate-100/70 p-3"
+                className="flex w-[82vw] max-w-[300px] shrink-0 snap-start flex-col rounded-2xl border border-slate-200 bg-slate-100/70 p-3 sm:w-72"
               >
                 <div className="mb-3 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
@@ -613,6 +911,22 @@ export const TasksPage: React.FC = () => {
               value={editing.feedbackNote}
               onChange={(e) => setEditing({ ...editing, feedbackNote: e.target.value })}
             />
+          </div>
+
+          <div>
+            <label className={labelCls}>Người duyệt / Lead-Vice In-Charge (nhận mail khi nộp bài)</label>
+            <select
+              className={inputCls}
+              value={editing.reviewer || ''}
+              onChange={(e) => setEditing({ ...editing, reviewer: e.target.value })}
+            >
+              <option value="">-- Gửi tất cả Leader / Vice-Leader --</option>
+              {coreReviewers.map((r) => (
+                <option key={r.id} value={r.fullName}>
+                  {r.fullName} ({r.role}{r.email ? ` · ${r.email}` : ''})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

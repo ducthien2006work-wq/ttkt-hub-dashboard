@@ -26,6 +26,11 @@ import {
   toLocalDateString,
   uid,
 } from '../../lib/utils';
+import {
+  collectRecipientEmails,
+  findMemberByName,
+  getCoreReviewers,
+} from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { exportContentCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
@@ -50,7 +55,7 @@ const TRACK_STATUSES: ContentTrackStatus[] = [
 ];
 
 export const ContentPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
+  const { user, activeProgram, updateActiveProgram, pushNotification, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { contentPosts, members, config } = activeProgram;
   const [importOpen, setImportOpen] = useState(false);
@@ -116,12 +121,51 @@ export const ContentPage: React.FC = () => {
     id: string,
     field: 'isImportant' | 'submittedToLead' | 'approvedToPost' | 'isOnAir' | 'isCanceled'
   ) => {
+    const target = contentPosts.find((p) => p.id === id);
     updateActiveProgram((prev) => ({
       ...prev,
       contentPosts: prev.contentPosts.map((p) =>
         p.id === id ? { ...p, [field]: !p[field] } : p
       ),
     }));
+    if (!target) return;
+    const nextVal = !target[field];
+    if (field === 'submittedToLead' && nextVal) {
+      const reviewers = getCoreReviewers(members);
+      const main = reviewers[0];
+      void pushNotification({
+        type: 'content_approval',
+        title: `[${config.code}] Trình duyệt bài: ${target.code} – ${target.title}`,
+        message: `${user?.name || 'Core Team'} vừa chuyển bài sang chờ duyệt (Air: ${formatDayMonth(target.onAirDate)})`,
+        recipientName: main?.fullName || 'Leader / Vice-Leader',
+        recipientEmail: main?.email || '',
+        ccEmails: reviewers.slice(1).map((r) => r.email).filter((e) => e && e.includes('@')),
+        actorName: user?.name || 'Core Team',
+        relatedId: target.id,
+        targetTab: 'content',
+        emailSubject: `[${config.code}] Trình duyệt bài: ${target.code}`,
+        emailBody: `Bài "${target.title}" (${target.platform}) dự kiến On-Air ngày ${formatDayMonth(target.onAirDate)} đã được trình duyệt.\nVui lòng vào Cổng duyệt trên TTKT Hub để kiểm tra.`,
+      });
+    }
+    if (field === 'approvedToPost' && nextVal) {
+      const ttM = findMemberByName(members, target.ttPic);
+      const ktM = findMemberByName(members, target.ktPic);
+      const primary = collectRecipientEmails(ttM).primary || collectRecipientEmails(ktM).primary;
+      const cc = [collectRecipientEmails(ktM).primary].filter((e) => e && e !== primary);
+      void pushNotification({
+        type: 'content_approval',
+        title: `[${config.code}] Đã duyệt đăng: ${target.code} – ${target.title}`,
+        message: `${user?.name || 'Lead/Vice'} đã duyệt đăng bài cho lịch ${formatDayMonth(target.onAirDate)}`,
+        recipientName: [target.ttPic, target.ktPic].filter(Boolean).join(', ') || 'TTKT Team',
+        recipientEmail: primary,
+        ccEmails: cc,
+        actorName: user?.name || 'Lead/Vice',
+        relatedId: target.id,
+        targetTab: 'content',
+        emailSubject: `[${config.code}] Đã duyệt đăng: ${target.code}`,
+        emailBody: `Bài "${target.title}" (${target.platform}) đã được DUYỆT ĐĂNG!\nLịch On-Air: ${formatDayMonth(target.onAirDate)}.`,
+      });
+    }
   };
 
   const updateTrackStatus = (
@@ -307,8 +351,112 @@ export const ContentPage: React.FC = () => {
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
-              <table className="w-full min-w-[1180px] text-left text-xs">
+            <>
+              {/* Mobile stacked Content Cards (Note #1) */}
+              <div className="space-y-3 md:hidden">
+                {filtered.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3 ${
+                      p.isCanceled ? 'opacity-50 line-through' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-bold text-slate-500">{p.code}</span>
+                          <Badge tone="brand" className="text-[10px] py-0 px-2">Air {formatDayMonth(p.onAirDate)}</Badge>
+                          <Badge tone="slate" className="text-[10px] py-0 px-2">{p.platform}</Badge>
+                          {p.isImportant && <Badge tone="amber" className="text-[10px] py-0 px-1.5">★</Badge>}
+                        </div>
+                        <h3 className="mt-1.5 text-sm font-bold text-slate-900">{p.title}</h3>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        {perms.canContribute && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(p)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {perms.canDeleteRecords && (
+                          <button
+                            type="button"
+                            onClick={() => deletePost(p.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl bg-sky-50/70 p-2.5 space-y-1.5">
+                        <p className="text-[10px] font-extrabold uppercase text-sky-700">TT (−7d) · {formatDayMonth(p.ttDeadline)}</p>
+                        <p className="truncate text-xs font-semibold text-slate-800">{p.ttPic || 'Chưa gắn PIC'}</p>
+                        <select
+                          disabled={!perms.canContribute}
+                          value={p.ttStatus}
+                          onChange={(e) => updateTrackStatus(p.id, 'ttStatus', e.target.value as ContentTrackStatus)}
+                          className="w-full rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
+                        >
+                          {TRACK_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      </div>
+                      <div className="rounded-xl bg-violet-50/70 p-2.5 space-y-1.5">
+                        <p className="text-[10px] font-extrabold uppercase text-violet-700">KT (−5d) · {formatDayMonth(p.ktDeadline)}</p>
+                        <p className="truncate text-xs font-semibold text-slate-800">{p.ktPic || 'Chưa gắn PIC'}</p>
+                        <select
+                          disabled={!perms.canContribute}
+                          value={p.ktStatus}
+                          onChange={(e) => updateTrackStatus(p.id, 'ktStatus', e.target.value as ContentTrackStatus)}
+                          className="w-full rounded-lg border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
+                        >
+                          {TRACK_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!perms.canApproveContent}
+                        onClick={() => toggleFlag(p.id, 'submittedToLead')}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold disabled:opacity-55 ${
+                          p.submittedToLead ? 'border-sky-200 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-500'
+                        }`}
+                      >
+                        {p.submittedToLead ? '✓ Đã trình' : 'Trình'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!perms.canApproveContent}
+                        onClick={() => toggleFlag(p.id, 'approvedToPost')}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold disabled:opacity-55 ${
+                          p.approvedToPost ? 'border-violet-200 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-500'
+                        }`}
+                      >
+                        {p.approvedToPost ? '✓ Duyệt đăng' : 'Chưa duyệt'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!perms.canApproveContent}
+                        onClick={() => toggleFlag(p.id, 'isOnAir')}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold disabled:opacity-55 ${
+                          p.isOnAir ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-500'
+                        }`}
+                      >
+                        {p.isOnAir ? '✓ On-Air' : 'Chờ Air'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop full table */}
+              <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:block">
+                <table className="w-full min-w-[1180px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-3 py-3">Mã / Air</th>
@@ -446,6 +594,7 @@ export const ContentPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       )}
