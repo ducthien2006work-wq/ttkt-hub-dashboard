@@ -11,6 +11,7 @@ import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { ModuleKey } from './types/dashboard';
 import { Sidebar, NAV_ITEMS } from './components/Sidebar';
 import { AuthModal } from './components/AuthModal';
+import { PendingApprovalGate } from './components/PendingApprovalGate';
 import { CreateProgramModal } from './components/CreateProgramModal';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { Toast } from './components/ui/Modal';
@@ -41,7 +42,7 @@ function checkIsAdminPath(): boolean {
 }
 
 const DashboardShell: React.FC = () => {
-  const { user, authLoading, activeProgram, toast, unreadCount } = useWorkspace();
+  const { user, isAdmin, authLoading, activeProgram, toast, unreadCount } = useWorkspace();
   const [activeTab, setActiveTab] = useState<ModuleKey>('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -80,6 +81,16 @@ const DashboardShell: React.FC = () => {
     return (
       <>
         <AuthModal adminOnlyNotice={isAdminRoute} />
+        <Toast toast={toast} />
+      </>
+    );
+  }
+
+  // Approval Gate: newly registered Supabase users must be approved by Leader/Owner first
+  if (user.mode === 'supabase' && !isAdmin && user.approvalStatus !== 'approved') {
+    return (
+      <>
+        <PendingApprovalGate />
         <Toast toast={toast} />
       </>
     );

@@ -22,7 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { AuthUser, NotificationSettings } from '../../types/dashboard';
+import { AuthUser, CloudMemberProfile, NotificationSettings } from '../../types/dashboard';
 import { PERMISSION_MATRIX } from '../../lib/permissions';
 import { getOwnerEmails } from '../../lib/admin';
 import { getSupabaseClient, getSupabaseConfig } from '../../lib/supabase';
@@ -67,13 +67,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     clearNotifications,
     pushNotification,
     resendNotificationEmail,
+    reviewMemberRegistration,
     notify,
   } = useWorkspace();
 
   const [tab, setTab] = useState<AdminTab>('programs');
-  const [cloudProfiles, setCloudProfiles] = useState<
-    { id: string; full_name: string | null; role: AuthUser['role']; is_owner?: boolean }[]
-  >([]);
+  const [cloudProfiles, setCloudProfiles] = useState<CloudMemberProfile[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(false);
 
   const existingSb = getSupabaseConfig();
@@ -100,17 +99,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     try {
       const { data } = await client
         .from('ttkt_profiles')
-        .select('id, full_name, role, is_owner')
+        .select(
+          'id, email, full_name, role, is_owner, approval_status, requested_program_id, onboarding_data, rejection_reason, updated_at'
+        )
         .order('updated_at', { ascending: false });
       if (data) {
-        setCloudProfiles(
-          data as {
-            id: string;
-            full_name: string | null;
-            role: AuthUser['role'];
-            is_owner?: boolean;
-          }[]
-        );
+        setCloudProfiles(data as CloudMemberProfile[]);
       }
     } catch {
       // Fallback if is_owner column not yet migrated
@@ -121,7 +115,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           .order('updated_at', { ascending: false });
         if (data) {
           setCloudProfiles(
-            data as { id: string; full_name: string | null; role: AuthUser['role'] }[]
+            (data as { id: string; full_name: string | null; role: AuthUser['role'] }[]).map(
+              (row) => ({
+                ...row,
+                email: '',
+                approval_status: 'pending' as const,
+                requested_program_id: null,
+                updated_at: '',
+              })
+            )
           );
         }
       } catch {
@@ -532,39 +534,84 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {cloudProfiles.map((pf) => (
-                    <div
-                      key={pf.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div>
-                          <p className="font-bold text-slate-900">
-                            {pf.full_name || 'Thành viên'}
+                  {cloudProfiles.map((pf) => {
+                    const reqProg = programs.find((p) => p.config.id === pf.requested_program_id);
+                    const statusBadge = pf.is_owner || pf.approval_status === 'approved'
+                      ? { tone: 'emerald' as const, label: 'Đã duyệt' }
+                      : pf.approval_status === 'rejected'
+                      ? { tone: 'rose' as const, label: 'Từ chối' }
+                      : { tone: 'amber' as const, label: 'Chờ duyệt' };
+                    return (
+                      <div
+                        key={pf.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold text-slate-900">
+                              {pf.full_name || 'Thành viên'}
+                            </p>
                             {pf.is_owner && (
-                              <span className="ml-2 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
+                              <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
                                 Owner
                               </span>
                             )}
+                            <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {pf.email || pf.id}
+                            {reqProg ? ` · ĐK: [${reqProg.config.code}] ${reqProg.config.name}` : ''}
                           </p>
-                          <p className="font-mono text-[10px] text-slate-400">{pf.id}</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!pf.is_owner && pf.approval_status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void reviewMemberRegistration(
+                                    pf,
+                                    'approved',
+                                    pf.role || 'Member',
+                                    pf.requested_program_id || activeProgram.config.id
+                                  ).then(() => loadCloudProfiles());
+                                }}
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                              >
+                                Duyệt
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void reviewMemberRegistration(
+                                    pf,
+                                    'rejected',
+                                    pf.role || 'Member'
+                                  ).then(() => loadCloudProfiles());
+                                }}
+                                className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              >
+                                Từ chối
+                              </button>
+                            </>
+                          )}
+                          <select
+                            value={pf.role}
+                            disabled={pf.id === user.id || Boolean(pf.is_owner)}
+                            onChange={(e) =>
+                              void updateProfileRole(pf.id, e.target.value as AuthUser['role'])
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 disabled:opacity-60"
+                          >
+                            <option value="Leader">Leader</option>
+                            <option value="Vice-Leader">Vice-Leader</option>
+                            <option value="Member">Member</option>
+                            <option value="Viewer">Viewer</option>
+                          </select>
                         </div>
                       </div>
-                      <select
-                        value={pf.role}
-                        disabled={pf.id === user.id || Boolean(pf.is_owner)}
-                        onChange={(e) =>
-                          void updateProfileRole(pf.id, e.target.value as AuthUser['role'])
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 disabled:opacity-60"
-                      >
-                        <option value="Leader">Leader</option>
-                        <option value="Vice-Leader">Vice-Leader</option>
-                        <option value="Member">Member</option>
-                        <option value="Viewer">Viewer</option>
-                      </select>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

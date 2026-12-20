@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   LayoutGrid,
@@ -8,15 +10,24 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   ShieldPlus,
   Trash2,
   Upload,
   UserCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { CrossFollowItem, Member, MemberRole, MemberTrack } from '../../types/dashboard';
+import {
+  AuthUser,
+  CloudMemberProfile,
+  CrossFollowItem,
+  Member,
+  MemberRole,
+  MemberTrack,
+} from '../../types/dashboard';
 import { getInitials, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
 import { exportMembersCsv } from '../../lib/csv';
@@ -57,11 +68,26 @@ const emptyCross = (defaultTeam = ''): CrossFollowItem => ({
 });
 
 export const MembersPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, updateMemberBackupContact, notify } = useWorkspace();
+  const {
+    user,
+    isAdmin,
+    programs,
+    activeProgram,
+    updateActiveProgram,
+    updateMemberBackupContact,
+    pendingProfiles,
+    refreshPendingProfiles,
+    reviewMemberRegistration,
+    notify,
+  } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { members, crossFollow, config } = activeProgram;
   const [importOpen, setImportOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [reviewRoleMap, setReviewRoleMap] = useState<Record<string, AuthUser['role']>>({});
+  const [reviewProgMap, setReviewProgMap] = useState<Record<string, string>>({});
+  const [rejectReasonMap, setRejectReasonMap] = useState<Record<string, string>>({});
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const [backupMemberId, setBackupMemberId] = useState('');
   const [backupForm, setBackupForm] = useState({
     backupContactName: '',
@@ -114,7 +140,7 @@ export const MembersPage: React.FC = () => {
     setBackupModalOpen(false);
   };
 
-  const [subTab, setSubTab] = useState<'members' | 'cross'>('members');
+  const [subTab, setSubTab] = useState<'members' | 'cross' | 'pending'>('members');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
@@ -307,6 +333,22 @@ export const MembersPage: React.FC = () => {
           >
             Follow chéo ({crossFollow.length})
           </button>
+          {perms.canManageMembers && user?.mode === 'supabase' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('pending')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-bold transition cursor-pointer ${
+                subTab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Chờ duyệt
+              {pendingProfiles.length > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white">
+                  {pendingProfiles.length}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {subTab === 'members' && (
@@ -337,6 +379,23 @@ export const MembersPage: React.FC = () => {
 
       {subTab === 'members' ? (
         <>
+          {perms.canManageMembers && user?.mode === 'supabase' && pendingProfiles.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5 text-rose-900">
+                <Clock className="h-4 w-4 shrink-0 text-rose-600" />
+                <span>
+                  Có <strong>{pendingProfiles.length} thành viên mới</strong> đăng ký đang chờ duyệt vào team.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('pending')}
+                className="rounded-xl bg-rose-600 px-3 py-1.5 font-bold text-white transition hover:bg-rose-700 cursor-pointer"
+              >
+                Xem &amp; Duyệt ngay
+              </button>
+            </div>
+          )}
           {/* Filters */}
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <div className="relative sm:col-span-2">
@@ -561,6 +620,209 @@ export const MembersPage: React.FC = () => {
             </div>
           )}
         </>
+      ) : subTab === 'pending' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-500">
+              {pendingProfiles.length > 0
+                ? `${pendingProfiles.length} hồ sơ đang chờ xét duyệt`
+                : 'Không có hồ sơ chờ duyệt'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refreshPendingProfiles()}
+              className={secondaryBtnCls}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Tải lại
+            </button>
+          </div>
+
+          {pendingProfiles.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircle2 className="h-6 w-6" />}
+              title="Không có yêu cầu chờ duyệt"
+              description="Khi thành viên mới đăng ký tài khoản và gửi hồ sơ, yêu cầu sẽ xuất hiện ngay tại đây."
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {pendingProfiles.map((pf: CloudMemberProfile) => {
+                const ob = pf.onboarding_data || {};
+                const chosenProgId =
+                  reviewProgMap[pf.id] || pf.requested_program_id || activeProgram.config.id;
+                const chosenRole = reviewRoleMap[pf.id] || 'Member';
+                const busy = reviewBusyId === pf.id;
+                const reqProg = programs.find((p) => p.config.id === pf.requested_program_id);
+
+                return (
+                  <div
+                    key={pf.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="brand-bg flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white">
+                          {getInitials(pf.full_name || pf.email)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-extrabold text-slate-900">
+                              {pf.full_name || 'Thành viên mới'}
+                              {ob.nickname ? ` (${ob.nickname})` : ''}
+                            </h3>
+                            <Badge tone="amber">Chờ duyệt</Badge>
+                            {ob.track && <Badge tone="brand">{ob.track}</Badge>}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">{pf.email}</p>
+                        </div>
+                      </div>
+                      {reqProg && (
+                        <Badge tone="violet">
+                          Xin vào: [{reqProg.config.code}] {reqProg.config.name}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 rounded-xl bg-slate-50 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <span className="text-slate-400">SĐT</span>
+                        <p className="font-semibold text-slate-800">{ob.phone || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Lớp / Đơn vị</span>
+                        <p className="font-semibold text-slate-800">{ob.classUnit || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">MSSV</span>
+                        <p className="font-semibold text-slate-800">{ob.studentId || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Liên lạc dự phòng</span>
+                        <p className="font-semibold text-slate-800">
+                          {[ob.backupContactName, ob.backupPhone || ob.backupEmail]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </p>
+                      </div>
+                      {ob.skills && ob.skills.length > 0 && (
+                        <div className="sm:col-span-2">
+                          <span className="text-slate-400">Kỹ năng</span>
+                          <p className="font-semibold text-slate-800">{ob.skills.join(', ')}</p>
+                        </div>
+                      )}
+                      {ob.socialLink && (
+                        <div className="sm:col-span-2">
+                          <span className="text-slate-400">Mạng xã hội</span>
+                          <p>
+                            <a
+                              href={safeUrl(ob.socialLink)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold brand-text hover:underline"
+                            >
+                              Mở link <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </p>
+                        </div>
+                      )}
+                      {ob.note && (
+                        <div className="sm:col-span-2 lg:col-span-4">
+                          <span className="text-slate-400">Lời nhắn</span>
+                          <p className="mt-0.5 text-slate-700">{ob.note}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <div>
+                        <label className={labelCls}>Thêm vào chương trình</label>
+                        <select
+                          className={inputCls}
+                          value={chosenProgId}
+                          onChange={(e) =>
+                            setReviewProgMap((prev) => ({ ...prev, [pf.id]: e.target.value }))
+                          }
+                        >
+                          {programs.map((p) => (
+                            <option key={p.config.id} value={p.config.id}>
+                              [{p.config.code}] {p.config.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Cấp vai trò</label>
+                        <select
+                          className={inputCls}
+                          value={chosenRole}
+                          onChange={(e) =>
+                            setReviewRoleMap((prev) => ({
+                              ...prev,
+                              [pf.id]: e.target.value as AuthUser['role'],
+                            }))
+                          }
+                        >
+                          <option value="Member">Member</option>
+                          <option value="Vice-Leader">Vice-Leader</option>
+                          <option value="Viewer">Viewer</option>
+                          {isAdmin && <option value="Leader">Leader</option>}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Lý do (nếu từ chối)</label>
+                        <input
+                          className={inputCls}
+                          placeholder="Tùy chọn..."
+                          value={rejectReasonMap[pf.id] || ''}
+                          onChange={(e) =>
+                            setRejectReasonMap((prev) => ({ ...prev, [pf.id]: e.target.value }))
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setReviewBusyId(pf.id);
+                          void reviewMemberRegistration(
+                            pf,
+                            'approved',
+                            chosenRole,
+                            chosenProgId
+                          ).finally(() => setReviewBusyId(null));
+                        }}
+                        className={primaryBtnCls}
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {busy ? 'Đang xử lý...' : 'Duyệt & Thêm vào Nhân sự'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setReviewBusyId(pf.id);
+                          void reviewMemberRegistration(
+                            pf,
+                            'rejected',
+                            chosenRole,
+                            chosenProgId,
+                            rejectReasonMap[pf.id]
+                          ).finally(() => setReviewBusyId(null));
+                        }}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Từ chối
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {crossFollow.length === 0 ? (

@@ -344,6 +344,43 @@ export interface ProgramData {
   notifications?: NotificationItem[];
 }
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface OnboardingProfileData {
+  nickname?: string;
+  phone?: string;
+  classUnit?: string;
+  studentId?: string;
+  track?: MemberTrack;
+  skills?: string[];
+  socialLink?: string;
+  backupContactName?: string;
+  backupPhone?: string;
+  backupEmail?: string;
+  note?: string;
+  submittedAt?: string;
+}
+
+export interface CloudMemberProfile {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: AuthUser['role'];
+  is_owner?: boolean;
+  approval_status: ApprovalStatus;
+  requested_program_id: string | null;
+  onboarding_data?: OnboardingProfileData | null;
+  rejection_reason?: string | null;
+  updated_at: string;
+}
+
+export interface JoinableProgramSummary {
+  id: string;
+  name: string;
+  code: string;
+  org_name: string;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -351,6 +388,10 @@ export interface AuthUser {
   role: 'Leader' | 'Vice-Leader' | 'Member' | 'Viewer';
   mode: 'local' | 'supabase';
   isOwner?: boolean;
+  approvalStatus?: ApprovalStatus;
+  requestedProgramId?: string | null;
+  onboardingData?: OnboardingProfileData | null;
+  rejectionReason?: string | null;
 }
 
 export type SyncStatus = 'local' | 'synced' | 'syncing' | 'error';

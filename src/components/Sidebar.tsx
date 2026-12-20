@@ -72,6 +72,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     syncStatus,
     signOut,
     switchDemoRole,
+    pendingProfiles,
   } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
 
@@ -180,7 +181,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     >
                       <Icon className={cn('h-4 w-4 shrink-0', active ? 'brand-text' : 'text-slate-400')} />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate flex-1 text-left">{item.label}</span>
+                      {item.key === 'members' && perms.canManageMembers && pendingProfiles.length > 0 && (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white">
+                          {pendingProfiles.length}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

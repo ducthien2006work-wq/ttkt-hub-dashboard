@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AuthUser, Member, NotificationItem, ProgramData, SyncStatus } from '../types/dashboard';
+import {
+  ApprovalStatus,
+  AuthUser,
+  CloudMemberProfile,
+  Member,
+  NotificationItem,
+  OnboardingProfileData,
+  ProgramData,
+  SyncStatus,
+} from '../types/dashboard';
 import {
   CreateBlankProgramInput,
   createBlankProgram,
@@ -19,7 +28,7 @@ import {
 } from '../lib/storage';
 import { getSupabaseClient, getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { createDeadlineNotifications, dispatchNotificationEmail } from '../lib/notifications';
-import { isOwnerEmail, isSuperAdmin } from '../lib/admin';
+import { getOwnerEmails, isOwnerEmail, isSuperAdmin } from '../lib/admin';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
 interface ToastMessage {
@@ -69,6 +78,22 @@ interface WorkspaceContextValue {
     memberId: string,
     patch: Pick<Member, 'backupContactName' | 'backupPhone' | 'backupEmail' | 'backupChannel' | 'backupNote'>
   ) => void;
+  pendingProfiles: CloudMemberProfile[];
+  refreshPendingProfiles: () => Promise<void>;
+  reloadCurrentUser: () => Promise<void>;
+  submitJoinRequest: (input: {
+    programId: string;
+    programLabel?: string;
+    fullName: string;
+    onboarding: OnboardingProfileData;
+  }) => Promise<{ ok: boolean; message: string }>;
+  reviewMemberRegistration: (
+    profile: CloudMemberProfile,
+    decision: 'approved' | 'rejected',
+    assignRole: AuthUser['role'],
+    targetProgramId?: string,
+    rejectionReason?: string
+  ) => Promise<{ ok: boolean; message: string }>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -101,6 +126,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [cloudMeta, setCloudMeta] = useState(() => getSupabaseConfig());
+  const [pendingProfiles, setPendingProfiles] = useState<CloudMemberProfile[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     getSupabaseConfig().source !== 'none' ? 'syncing' : 'local'
   );
@@ -146,6 +172,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSyncStatus('local');
       return;
     }
+    if (!user || user.mode !== 'supabase' || (!user.isOwner && user.approvalStatus !== 'approved')) {
+      return;
+    }
     setSyncStatus('syncing');
     try {
       const cloudList = await loadCloudPrograms();
@@ -155,11 +184,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setActiveProgramIdState((curr) =>
           cloudList.some((p) => p.config.id === curr) ? curr : cloudList[0].config.id
         );
-      } else if (cloudList && cloudList.length === 0) {
-        // Seed sample program into cloud on first login if table is empty
+      } else if (cloudList && cloudList.length === 0 && (user.isOwner || user.role === 'Leader')) {
+        // Seed sample program into cloud on first login if table is empty (Leader/Owner only)
         const localCurrent = readLocalPrograms();
         const seed = localCurrent[0] || createSampleProgram();
-        await saveCloudProgram(seed, user?.id);
+        await saveCloudProgram(seed, user.id);
         setPrograms([seed]);
         writeLocalPrograms([seed]);
         setActiveProgramIdState(seed.config.id);
@@ -168,7 +197,94 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {
       setSyncStatus('error');
     }
-  }, [user?.id]);
+  }, [user]);
+
+  const fetchAndSetCloudUser = useCallback(
+    async (su: { id: string; email?: string; user_metadata?: unknown }) => {
+      const client = getSupabaseClient();
+      if (!client) return;
+      const meta = su.user_metadata as { full_name?: string; role?: AuthUser['role'] } | undefined;
+      let resolvedRole: AuthUser['role'] = 'Member';
+      let resolvedName = meta?.full_name || su.email?.split('@')[0] || 'Thành viên';
+      let resolvedIsOwner = isOwnerEmail(su.email);
+      let resolvedApproval: ApprovalStatus = resolvedIsOwner ? 'approved' : 'pending';
+      let resolvedRequestedProgramId: string | null = null;
+      let resolvedOnboarding: OnboardingProfileData | null = null;
+      let resolvedRejectionReason: string | null = null;
+
+      try {
+        const { data: profile } = await client
+          .from('ttkt_profiles')
+          .select(
+            'full_name, role, is_owner, approval_status, requested_program_id, onboarding_data, rejection_reason'
+          )
+          .eq('id', su.id)
+          .maybeSingle();
+        if (profile) {
+          if (profile.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)) {
+            resolvedRole = profile.role as AuthUser['role'];
+          }
+          if (profile.full_name) resolvedName = profile.full_name;
+          if (profile.is_owner === true) resolvedIsOwner = true;
+          if (resolvedIsOwner) {
+            resolvedApproval = 'approved';
+          } else if (
+            profile.approval_status &&
+            ['pending', 'approved', 'rejected'].includes(profile.approval_status)
+          ) {
+            resolvedApproval = profile.approval_status as ApprovalStatus;
+          }
+          resolvedRequestedProgramId = (profile.requested_program_id as string | null) || null;
+          resolvedOnboarding = (profile.onboarding_data as OnboardingProfileData | null) || null;
+          resolvedRejectionReason = (profile.rejection_reason as string | null) || null;
+        }
+      } catch {
+        // Fallback if columns not yet migrated
+        try {
+          const { data: profile } = await client
+            .from('ttkt_profiles')
+            .select('full_name, role, is_owner')
+            .eq('id', su.id)
+            .maybeSingle();
+          if (profile) {
+            if (profile.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)) {
+              resolvedRole = profile.role as AuthUser['role'];
+            }
+            if (profile.full_name) resolvedName = profile.full_name;
+            if (profile.is_owner === true) {
+              resolvedIsOwner = true;
+              resolvedApproval = 'approved';
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      setUser({
+        id: su.id,
+        email: su.email || '',
+        name: resolvedName,
+        role: resolvedIsOwner ? 'Leader' : resolvedRole,
+        mode: 'supabase',
+        isOwner: resolvedIsOwner,
+        approvalStatus: resolvedApproval,
+        requestedProgramId: resolvedRequestedProgramId,
+        onboardingData: resolvedOnboarding,
+        rejectionReason: resolvedRejectionReason,
+      });
+    },
+    []
+  );
+
+  const reloadCurrentUser = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    const { data } = await client.auth.getUser();
+    if (data?.user) {
+      await fetchAndSetCloudUser(data.user);
+    }
+  }, [fetchAndSetCloudUser]);
 
   // Check Supabase auth session on mount / config change
   useEffect(() => {
@@ -180,57 +296,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
 
     let mounted = true;
-    const loadCloudUser = async (su: { id: string; email?: string; user_metadata?: unknown }) => {
-      const meta = su.user_metadata as { full_name?: string; role?: AuthUser['role'] } | undefined;
-      let resolvedRole: AuthUser['role'] = meta?.role || 'Member';
-      let resolvedName = meta?.full_name || su.email?.split('@')[0] || 'Thành viên';
-      let resolvedIsOwner = isOwnerEmail(su.email);
-      try {
-        const { data: profile } = await client
-          .from('ttkt_profiles')
-          .select('full_name, role, is_owner')
-          .eq('id', su.id)
-          .maybeSingle();
-        if (profile) {
-          if (profile.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)) {
-            resolvedRole = profile.role as AuthUser['role'];
-          }
-          if (profile.full_name) resolvedName = profile.full_name;
-          if (profile.is_owner === true) resolvedIsOwner = true;
-        }
-      } catch {
-        // Fallback if is_owner column not yet migrated
-        try {
-          const { data: profile } = await client
-            .from('ttkt_profiles')
-            .select('full_name, role')
-            .eq('id', su.id)
-            .maybeSingle();
-          if (profile) {
-            if (profile.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)) {
-              resolvedRole = profile.role as AuthUser['role'];
-            }
-            if (profile.full_name) resolvedName = profile.full_name;
-          }
-        } catch {
-          // ignore
-        }
-      }
-      if (!mounted) return;
-      setUser({
-        id: su.id,
-        email: su.email || '',
-        name: resolvedName,
-        role: resolvedRole,
-        mode: 'supabase',
-        isOwner: resolvedIsOwner,
-      });
-    };
-
     void client.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       if (data.session?.user) {
-        await loadCloudUser(data.session.user);
+        await fetchAndSetCloudUser(data.session.user);
       }
       if (mounted) setAuthLoading(false);
     });
@@ -238,7 +307,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       if (session?.user) {
-        void loadCloudUser(session.user);
+        void fetchAndSetCloudUser(session.user);
       }
     });
 
@@ -246,17 +315,87 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       mounted = false;
       sub.subscription.unsubscribe();
     };
-  }, [cloudMeta.url, cloudMeta.anonKey]);
+  }, [cloudMeta.url, cloudMeta.anonKey, fetchAndSetCloudUser]);
 
-  // Load & subscribe to realtime updates when signed into Supabase
+  const isApprovedCloudUser =
+    Boolean(user) &&
+    user?.mode === 'supabase' &&
+    Boolean(user.isOwner || user.approvalStatus === 'approved');
+
+  const canReviewCloudProfiles =
+    isApprovedCloudUser &&
+    Boolean(user?.isOwner || user?.role === 'Leader' || user?.role === 'Vice-Leader');
+
+  const refreshPendingProfiles = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client || !canReviewCloudProfiles) {
+      setPendingProfiles([]);
+      return;
+    }
+    try {
+      const { data, error } = await client
+        .from('ttkt_profiles')
+        .select(
+          'id, email, full_name, role, is_owner, approval_status, requested_program_id, onboarding_data, rejection_reason, updated_at'
+        )
+        .eq('approval_status', 'pending')
+        .order('updated_at', { ascending: false });
+      if (!error && data) {
+        setPendingProfiles(data as CloudMemberProfile[]);
+      }
+    } catch {
+      // ignore if table/columns unavailable
+    }
+  }, [canReviewCloudProfiles]);
+
+  // Load & subscribe to realtime program updates ONLY for approved cloud users
   useEffect(() => {
-    if (!user || user.mode !== 'supabase' || !getSupabaseClient()) return;
+    if (!isApprovedCloudUser || !getSupabaseClient()) return;
     void refreshFromCloud();
     const unsub = subscribeToCloudPrograms(() => {
       void refreshFromCloud();
     });
     return unsub;
-  }, [user?.id, user?.mode, refreshFromCloud]);
+  }, [isApprovedCloudUser, refreshFromCloud]);
+
+  // Subscribe to ttkt_profiles realtime updates (pending user unlock + Leader approval queue)
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client || !user || user.mode !== 'supabase') return;
+
+    if (canReviewCloudProfiles) {
+      void refreshPendingProfiles();
+      const channel = client
+        .channel(`ttkt_profiles_leader_${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ttkt_profiles' },
+          () => {
+            void refreshPendingProfiles();
+          }
+        )
+        .subscribe();
+      return () => {
+        void client.removeChannel(channel);
+      };
+    }
+
+    if (!isApprovedCloudUser) {
+      const channel = client
+        .channel(`ttkt_profiles_self_${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'ttkt_profiles', filter: `id=eq.${user.id}` },
+          () => {
+            void reloadCurrentUser();
+          }
+        )
+        .subscribe();
+      return () => {
+        void client.removeChannel(channel);
+      };
+    }
+  }, [canReviewCloudProfiles, isApprovedCloudUser, refreshPendingProfiles, reloadCurrentUser, user]);
 
   const scheduleCloudSave = useCallback(
     (program: ProgramData) => {
@@ -690,10 +829,198 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [notify, updateActiveProgram]
   );
 
+  const submitJoinRequest = useCallback(
+    async (input: {
+      programId: string;
+      programLabel?: string;
+      fullName: string;
+      onboarding: OnboardingProfileData;
+    }): Promise<{ ok: boolean; message: string }> => {
+      const client = getSupabaseClient();
+      if (!client || !user) {
+        return { ok: false, message: 'Chưa kết nối tài khoản Cloud.' };
+      }
+      const enrichedOnboarding: OnboardingProfileData = {
+        ...input.onboarding,
+        submittedAt: new Date().toISOString(),
+      };
+      const { error } = await client.rpc('submit_join_request', {
+        p_program_id: input.programId,
+        p_full_name: input.fullName.trim(),
+        p_onboarding: enrichedOnboarding,
+      });
+      if (error) {
+        return { ok: false, message: error.message };
+      }
+      await reloadCurrentUser();
+
+      // Best-effort email notification to Owner(s)
+      const owners = getOwnerEmails();
+      if (owners.length > 0) {
+        const subject = `[TTKT Hub] Thành viên mới đăng ký: ${input.fullName.trim()}`;
+        const text = [
+          `Có thành viên mới gửi hồ sơ tham gia chương trình.`,
+          `- Họ tên: ${input.fullName.trim()}`,
+          `- Email: ${user.email}`,
+          `- Chương trình: ${input.programLabel || input.programId}`,
+          `- SĐT: ${enrichedOnboarding.phone || 'Chưa cung cấp'}`,
+          `- Mảng: ${enrichedOnboarding.track || 'Truyền thông'}`,
+          `- Lớp/Khóa: ${enrichedOnboarding.classUnit || '—'}`,
+          `- Ghi chú: ${enrichedOnboarding.note || '—'}`,
+          ``,
+          `Mở trang Nhân sự & Follow -> tab "Chờ duyệt" hoặc /admin để duyệt và thêm vào danh sách team.`,
+        ].join('\n');
+        void fetch('/api/send-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: owners,
+            subject,
+            text,
+            senderName: 'TTKT Hub Onboarding',
+          }),
+        }).catch(() => undefined);
+      }
+
+      notify('Đã gửi hồ sơ đăng ký! Chờ Leader duyệt để vào workspace.');
+      return { ok: true, message: 'Đã gửi hồ sơ thành công!' };
+    },
+    [notify, reloadCurrentUser, user]
+  );
+
+  const reviewMemberRegistration = useCallback(
+    async (
+      profile: CloudMemberProfile,
+      decision: 'approved' | 'rejected',
+      assignRole: AuthUser['role'],
+      targetProgramId?: string,
+      rejectionReason?: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      const client = getSupabaseClient();
+      if (!client || !user) {
+        return { ok: false, message: 'Chưa kết nối tài khoản Cloud.' };
+      }
+
+      const { error } = await client.rpc('review_member_registration', {
+        p_user_id: profile.id,
+        p_status: decision,
+        p_role: assignRole,
+        p_reason: rejectionReason?.trim() || null,
+      });
+      if (error) {
+        notify(`Không xử lý được: ${error.message}`, 'error');
+        return { ok: false, message: error.message };
+      }
+
+      let targetProg: ProgramData | undefined;
+      if (decision === 'approved') {
+        const chosenId = targetProgramId || profile.requested_program_id || activeProgram.config.id;
+        targetProg = programs.find((p) => p.config.id === chosenId) || programs[0];
+        if (targetProg) {
+          const ob = profile.onboarding_data || {};
+          const emailLower = (profile.email || '').trim().toLowerCase();
+          const memberRole: Member['role'] = assignRole === 'Viewer' ? 'Support' : assignRole;
+          const existing = targetProg.members.find(
+            (m) => emailLower && m.email.trim().toLowerCase() === emailLower
+          );
+          const syncedMember: Member = existing
+            ? {
+                ...existing,
+                fullName: profile.full_name || existing.fullName,
+                nickname: ob.nickname || existing.nickname,
+                classUnit: ob.classUnit || existing.classUnit,
+                studentId: ob.studentId || existing.studentId,
+                phone: ob.phone || existing.phone,
+                email: profile.email || existing.email,
+                socialLink: ob.socialLink || existing.socialLink,
+                role: memberRole,
+                track: ob.track || existing.track,
+                skills: ob.skills && ob.skills.length > 0 ? ob.skills : existing.skills,
+                backupContactName: ob.backupContactName || existing.backupContactName,
+                backupPhone: ob.backupPhone || existing.backupPhone,
+                backupEmail: ob.backupEmail || existing.backupEmail,
+              }
+            : {
+                id: uid('m'),
+                fullName: profile.full_name || profile.email.split('@')[0] || 'Thành viên mới',
+                nickname: ob.nickname || '',
+                classUnit: ob.classUnit || '',
+                dob: '',
+                studentId: ob.studentId || '',
+                phone: ob.phone || '',
+                email: profile.email || '',
+                socialLink: ob.socialLink || '',
+                role: memberRole,
+                track: ob.track || 'Truyền thông',
+                skills: ob.skills || [],
+                backupContactName: ob.backupContactName || '',
+                backupPhone: ob.backupPhone || '',
+                backupEmail: ob.backupEmail || '',
+              };
+
+          const updatedTarget: ProgramData = {
+            ...targetProg,
+            config: {
+              ...targetProg.config,
+              updatedAt: new Date().toISOString(),
+            },
+            members: existing
+              ? targetProg.members.map((m) => (m.id === existing.id ? syncedMember : m))
+              : [...targetProg.members, syncedMember],
+          };
+
+          setPrograms((prev) => {
+            const next = prev.map((p) => (p.config.id === updatedTarget.config.id ? updatedTarget : p));
+            writeLocalPrograms(next);
+            return next;
+          });
+          try {
+            await saveCloudProgram(updatedTarget, user.id);
+          } catch {
+            notify('Đã duyệt tài khoản nhưng chưa lưu được vào danh sách Nhân sự Cloud.', 'error');
+          }
+        }
+
+        if (profile.email && profile.email.includes('@')) {
+          const progLabel = targetProg ? `[${targetProg.config.code}] ${targetProg.config.name}` : 'TTKT Hub';
+          const subject = `[TTKT Hub] Tài khoản của bạn đã được duyệt vào ${targetProg?.config.code || 'team'}!`;
+          const text = [
+            `Chào ${profile.full_name || 'bạn'},`,
+            ``,
+            `Tài khoản của bạn đã được ${user.name} duyệt tham gia chương trình ${progLabel}.`,
+            `Vai trò: ${assignRole}.`,
+            ``,
+            `Hãy truy cập lại website TTKT Hub để xem nhiệm vụ và thông tin team nhé!`,
+          ].join('\n');
+          void fetch('/api/send-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: [profile.email],
+              subject,
+              text,
+              senderName: 'TTKT Hub',
+            }),
+          }).catch(() => undefined);
+        }
+      }
+
+      await refreshPendingProfiles();
+      const msg =
+        decision === 'approved'
+          ? `Đã duyệt ${profile.full_name || profile.email} & đồng bộ vào ${targetProg?.config.code || 'nhân sự'}!`
+          : `Đã từ chối hồ sơ của ${profile.full_name || profile.email}.`;
+      notify(msg, decision === 'approved' ? 'success' : 'info');
+      return { ok: true, message: msg };
+    },
+    [activeProgram.config.id, notify, programs, refreshPendingProfiles, user]
+  );
+
   // Auto-scan deadlines once per program per session after login
   const scannedProgramRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!user) return;
+    if (user.mode === 'supabase' && !user.isOwner && user.approvalStatus !== 'approved') return;
     const pid = activeProgram.config.id;
     if (scannedProgramRef.current.has(pid)) return;
     scannedProgramRef.current.add(pid);
@@ -736,6 +1063,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     runDeadlineScan,
     resendNotificationEmail,
     updateMemberBackupContact,
+    pendingProfiles,
+    refreshPendingProfiles,
+    reloadCurrentUser,
+    submitJoinRequest,
+    reviewMemberRegistration,
   };
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
