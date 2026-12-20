@@ -331,6 +331,8 @@ export interface NotificationItem {
   targetTab: ModuleKey;
   createdAt: string;
   read: boolean;
+  readBy?: string[];
+  dismissedBy?: string[];
   emailStatus: NotificationEmailStatus;
   emailNote?: string;
   emailSubject: string;

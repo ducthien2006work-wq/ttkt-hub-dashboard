@@ -1,4 +1,5 @@
 import {
+  AuthUser,
   DEFAULT_NOTIFICATION_SETTINGS,
   Member,
   NotificationEmailStatus,
@@ -15,6 +16,46 @@ export function getNotificationSettings(config: ProgramConfig): NotificationSett
     ...DEFAULT_NOTIFICATION_SETTINGS,
     ...(config.notificationSettings || {}),
   };
+}
+
+export function getNotificationUserKey(user: AuthUser | null): string {
+  if (!user) return '';
+  return user.email.trim().toLowerCase() || user.id;
+}
+
+export function isNotificationForUser(item: NotificationItem, user: AuthUser | null): boolean {
+  if (!user) return false;
+  const userEmail = user.email.trim().toLowerCase();
+  const recipientEmails = [item.recipientEmail, ...(item.ccEmails || [])]
+    .map((e) => (e || '').trim().toLowerCase())
+    .filter((e) => e.includes('@'));
+
+  // Exact email match takes strict priority (prevents leaking between similar names)
+  if (recipientEmails.length > 0) {
+    return Boolean(userEmail && recipientEmails.includes(userEmail));
+  }
+
+  // Fallback ONLY when notification has no recipient emails: exact normalized name match
+  const userName = user.name.trim().toLowerCase();
+  const recipName = (item.recipientName || '').trim().toLowerCase();
+  return Boolean(userName && recipName && userName === recipName);
+}
+
+export function isNotificationReadByUser(item: NotificationItem, user: AuthUser | null): boolean {
+  const key = getNotificationUserKey(user);
+  if (Array.isArray(item.readBy)) {
+    return Boolean(key && item.readBy.includes(key));
+  }
+  return Boolean(item.read);
+}
+
+export function isNotificationDismissedByUser(
+  item: NotificationItem,
+  user: AuthUser | null
+): boolean {
+  const key = getNotificationUserKey(user);
+  if (!key || !Array.isArray(item.dismissedBy)) return false;
+  return item.dismissedBy.includes(key);
 }
 
 export function findMemberByName(members: Member[], name: string): Member | undefined {

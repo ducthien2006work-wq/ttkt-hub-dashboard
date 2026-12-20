@@ -42,7 +42,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onNavigate,
 }) => {
   const {
-    user,
     notifications,
     unreadCount,
     markNotificationRead,
@@ -52,22 +51,15 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     resendNotificationEmail,
   } = useWorkspace();
 
-  const [filter, setFilter] = useState<'all' | 'unread' | 'mine'>('all');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [scanning, setScanning] = useState(false);
 
   const filtered = useMemo(() => {
     return notifications.filter((n) => {
       if (filter === 'unread' && n.read) return false;
-      if (filter === 'mine' && user) {
-        const meName = user.name.toLowerCase();
-        const meEmail = user.email.toLowerCase();
-        const hitName = n.recipientName.toLowerCase().includes(meName) || meName.includes(n.recipientName.toLowerCase());
-        const hitEmail = Boolean(meEmail && (n.recipientEmail.toLowerCase() === meEmail || n.ccEmails.some((c) => c.toLowerCase() === meEmail)));
-        return hitName || hitEmail;
-      }
       return true;
     });
-  }, [filter, notifications, user]);
+  }, [filter, notifications]);
 
   if (!open) return null;
 
@@ -114,9 +106,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         <div className="space-y-2.5 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
           <div className="flex gap-1.5">
             {[
-              { key: 'all', label: `Tất cả (${notifications.length})` },
+              { key: 'all', label: `Của bạn (${notifications.length})` },
               { key: 'unread', label: `Chưa đọc (${unreadCount})` },
-              { key: 'mine', label: 'Của tôi' },
             ].map((f) => (
               <button
                 key={f.key}
@@ -166,7 +157,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center text-sm text-slate-400">
               <Bell className="mb-2 h-8 w-8 opacity-40" />
-              <p className="font-semibold text-slate-600">Chưa có thông báo</p>
+              <p className="font-semibold text-slate-600">Bạn chưa có thông báo nào</p>
             </div>
           ) : (
             filtered.map((n) => {

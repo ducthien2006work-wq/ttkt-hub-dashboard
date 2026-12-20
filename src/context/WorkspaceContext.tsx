@@ -27,7 +27,15 @@ import {
   writeLocalUser,
 } from '../lib/storage';
 import { getSupabaseClient, getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
-import { createDeadlineNotifications, dispatchNotificationEmail, getCoreReviewers } from '../lib/notifications';
+import {
+  createDeadlineNotifications,
+  dispatchNotificationEmail,
+  getCoreReviewers,
+  getNotificationUserKey,
+  isNotificationDismissedByUser,
+  isNotificationForUser,
+  isNotificationReadByUser,
+} from '../lib/notifications';
 import { getOwnerEmails, isOwnerEmail, isSuperAdmin } from '../lib/admin';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
@@ -64,6 +72,7 @@ interface WorkspaceContextValue {
   signOut: () => Promise<void>;
   configureSupabase: (url: string, anonKey: string) => Promise<{ ok: boolean; message: string }>;
   refreshFromCloud: () => Promise<void>;
+  allNotifications: NotificationItem[];
   notifications: NotificationItem[];
   unreadCount: number;
   pushNotification: (
@@ -72,6 +81,7 @@ interface WorkspaceContextValue {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   clearNotifications: () => void;
+  clearAllNotifications: () => void;
   runDeadlineScan: (showToast?: boolean) => Promise<number>;
   resendNotificationEmail: (id: string) => Promise<void>;
   updateMemberBackupContact: (
@@ -825,10 +835,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [notify]
   );
 
-  const notifications = useMemo(
+  const allNotifications = useMemo(
     () => activeProgram.notifications || [],
     [activeProgram.notifications]
   );
+
+  // Strict per-user notification scoping: each member only sees notifications addressed to them
+  const notifications = useMemo(
+    () =>
+      allNotifications
+        .filter((n) => isNotificationForUser(n, user) && !isNotificationDismissedByUser(n, user))
+        .map((n) => ({
+          ...n,
+          read: isNotificationReadByUser(n, user),
+        })),
+    [allNotifications, user]
+  );
+
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications]
@@ -848,6 +871,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         id: uid('ntf'),
         createdAt: new Date().toISOString(),
         read: false,
+        readBy: [],
+        dismissedBy: [],
         emailStatus: dispatch.emailStatus,
         emailNote: rest.emailNote || dispatch.emailNote,
       };
@@ -864,30 +889,57 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const markNotificationRead = useCallback(
     (id: string) => {
+      const userKey = getNotificationUserKey(user);
+      if (!userKey) return;
       updateActiveProgram((prev) => ({
         ...prev,
-        notifications: (prev.notifications || []).map((n) =>
-          n.id === id ? { ...n, read: true } : n
-        ),
+        notifications: (prev.notifications || []).map((n) => {
+          if (n.id !== id) return n;
+          const prevReadBy = Array.isArray(n.readBy) ? n.readBy : [];
+          if (prevReadBy.includes(userKey)) return n;
+          return { ...n, readBy: [...prevReadBy, userKey] };
+        }),
       }));
     },
-    [updateActiveProgram]
+    [updateActiveProgram, user]
   );
 
   const markAllNotificationsRead = useCallback(() => {
+    const userKey = getNotificationUserKey(user);
+    if (!userKey) return;
     updateActiveProgram((prev) => ({
       ...prev,
-      notifications: (prev.notifications || []).map((n) => ({ ...n, read: true })),
+      notifications: (prev.notifications || []).map((n) => {
+        if (!isNotificationForUser(n, user)) return n;
+        const prevReadBy = Array.isArray(n.readBy) ? n.readBy : [];
+        if (prevReadBy.includes(userKey)) return n;
+        return { ...n, readBy: [...prevReadBy, userKey] };
+      }),
     }));
-    notify('Đã đánh dấu đã đọc tất cả thông báo.', 'info');
-  }, [notify, updateActiveProgram]);
+    notify('Đã đánh dấu đã đọc tất cả thông báo của bạn.', 'info');
+  }, [notify, updateActiveProgram, user]);
 
   const clearNotifications = useCallback(() => {
+    const userKey = getNotificationUserKey(user);
+    if (!userKey) return;
+    updateActiveProgram((prev) => ({
+      ...prev,
+      notifications: (prev.notifications || []).map((n) => {
+        if (!isNotificationForUser(n, user)) return n;
+        const prevDismissed = Array.isArray(n.dismissedBy) ? n.dismissedBy : [];
+        if (prevDismissed.includes(userKey)) return n;
+        return { ...n, dismissedBy: [...prevDismissed, userKey] };
+      }),
+    }));
+    notify('Đã dọn hộp thông báo của bạn.', 'info');
+  }, [notify, updateActiveProgram, user]);
+
+  const clearAllNotifications = useCallback(() => {
     updateActiveProgram((prev) => ({
       ...prev,
       notifications: [],
     }));
-    notify('Đã xóa lịch sử thông báo.', 'info');
+    notify('Đã xóa toàn bộ nhật ký thông báo hệ thống.', 'info');
   }, [notify, updateActiveProgram]);
 
   const runDeadlineScan = useCallback(
@@ -1189,12 +1241,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     signOut,
     configureSupabase,
     refreshFromCloud,
+    allNotifications,
     notifications,
     unreadCount,
     pushNotification,
     markNotificationRead,
     markAllNotificationsRead,
     clearNotifications,
+    clearAllNotifications,
     runDeadlineScan,
     resendNotificationEmail,
     updateMemberBackupContact,

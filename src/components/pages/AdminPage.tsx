@@ -63,8 +63,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     refreshFromCloud,
     cloudSource,
     syncStatus,
-    notifications,
-    clearNotifications,
+    allNotifications,
+    clearAllNotifications,
     pushNotification,
     resendNotificationEmail,
     reviewMemberRegistration,
@@ -872,13 +872,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Nhật ký thông báo ({notifications.length})
+                    Nhật ký thông báo ({allNotifications.length})
                   </h2>
                 </div>
-                {notifications.length > 0 && (
+                {allNotifications.length > 0 && (
                   <button
                     type="button"
-                    onClick={clearNotifications}
+                    onClick={clearAllNotifications}
                     className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Xóa log
@@ -886,13 +886,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 )}
               </div>
 
-              {notifications.length === 0 ? (
+              {allNotifications.length === 0 ? (
                 <p className="py-8 text-center text-xs text-slate-400">
                   Chưa có thông báo nào được phát sinh trong chương trình này.
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {notifications.slice(0, 30).map((n) => (
+                  {allNotifications.slice(0, 30).map((n) => (
                     <div
                       key={n.id}
                       className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
