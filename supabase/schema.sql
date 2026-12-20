@@ -1,5 +1,5 @@
 -- =========================================================
--- TTKT Hub — Schema cho Supabase Free Tier (Có Owner Lock + RBAC)
+-- TTKT Hub — Schema cho Supabase Free Tier (Owner Lock + RBAC)
 -- Dán toàn bộ nội dung này vào SQL Editor trên supabase.com và nhấn Run
 -- =========================================================
 
@@ -28,13 +28,46 @@ create table if not exists public.ttkt_programs (
 
 create index if not exists idx_ttkt_programs_updated_at on public.ttkt_programs(updated_at desc);
 
--- 3. Trigger tự tạo profile khi có thành viên mới đăng ký
+-- 3. Hàm kiểm tra quyền SECURITY DEFINER (tránh đệ quy RLS & bảo mật search_path)
+create or replace function public.is_ttkt_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.ttkt_profiles
+    where id = auth.uid() and is_owner = true
+  );
+$$;
+
+create or replace function public.is_ttkt_contributor()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select (
+    exists (
+      select 1 from public.ttkt_profiles
+      where id = auth.uid() and role in ('Leader', 'Vice-Leader', 'Member')
+    )
+    or not exists (
+      select 1 from public.ttkt_profiles
+      where id = auth.uid()
+    )
+  );
+$$;
+
+-- 4. Trigger tự tạo profile khi có thành viên mới đăng ký
 -- CHỈ email chủ sở hữu 'ducthien2006.work@gmail.com' mới được cấp is_owner = true & role = 'Leader'
--- (Nếu đổi email owner, sửa dòng kiểm tra lower(new.email) bên dưới)
 create or replace function public.handle_new_ttkt_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer
+set search_path = public
 as $$
 declare
   is_owner_email boolean;
@@ -60,13 +93,19 @@ create trigger on_auth_user_created_ttkt
   after insert on auth.users
   for each row execute procedure public.handle_new_ttkt_user();
 
+revoke execute on function public.handle_new_ttkt_user() from public, anon, authenticated;
+revoke execute on function public.is_ttkt_owner() from public, anon;
+revoke execute on function public.is_ttkt_contributor() from public, anon;
+grant execute on function public.is_ttkt_owner() to authenticated;
+grant execute on function public.is_ttkt_contributor() to authenticated;
+
 -- Đảm bảo tài khoản owner đã đăng ký trước đó cũng được đánh dấu is_owner = true
 update public.ttkt_profiles p
 set is_owner = true, role = 'Leader'
 from auth.users u
 where p.id = u.id and lower(u.email) = 'ducthien2006.work@gmail.com';
 
--- 4. Bật Row Level Security (Khóa thao tác nhạy cảm cho riêng Owner)
+-- 5. Bật Row Level Security (Khóa thao tác nhạy cảm cho riêng Owner)
 alter table public.ttkt_profiles enable row level security;
 alter table public.ttkt_programs enable row level security;
 
@@ -85,13 +124,8 @@ drop policy if exists "Only owner can update profile roles" on public.ttkt_profi
 create policy "Only owner can update profile roles"
   on public.ttkt_profiles for update
   to authenticated
-  using (
-    exists (
-      select 1 from public.ttkt_profiles p
-      where p.id = auth.uid() and p.is_owner = true
-    )
-  )
-  with check (true);
+  using (public.is_ttkt_owner())
+  with check (public.is_ttkt_owner());
 
 drop policy if exists "Authenticated users can read programs" on public.ttkt_programs;
 create policy "Authenticated users can read programs"
@@ -101,40 +135,23 @@ create policy "Authenticated users can read programs"
 drop policy if exists "Contributors can insert programs" on public.ttkt_programs;
 create policy "Contributors can insert programs"
   on public.ttkt_programs for insert
-  to authenticated with check (
-    exists (
-      select 1 from public.ttkt_profiles p
-      where p.id = auth.uid() and p.role in ('Leader', 'Vice-Leader', 'Member')
-    )
-    or not exists (select 1 from public.ttkt_profiles where id = auth.uid())
-  );
+  to authenticated with check (public.is_ttkt_contributor());
 
 drop policy if exists "Contributors can update programs" on public.ttkt_programs;
 create policy "Contributors can update programs"
   on public.ttkt_programs for update
   to authenticated
-  using (
-    exists (
-      select 1 from public.ttkt_profiles p
-      where p.id = auth.uid() and p.role in ('Leader', 'Vice-Leader', 'Member')
-    )
-    or not exists (select 1 from public.ttkt_profiles where id = auth.uid())
-  )
-  with check (true);
+  using (public.is_ttkt_contributor())
+  with check (public.is_ttkt_contributor());
 
 drop policy if exists "Leaders can delete programs" on public.ttkt_programs;
 drop policy if exists "Only owner can delete programs" on public.ttkt_programs;
 create policy "Only owner can delete programs"
   on public.ttkt_programs for delete
   to authenticated
-  using (
-    exists (
-      select 1 from public.ttkt_profiles p
-      where p.id = auth.uid() and p.is_owner = true
-    )
-  );
+  using (public.is_ttkt_owner());
 
--- 5. Bật Realtime để mọi thành viên thấy cập nhật ngay lập tức
+-- 6. Bật Realtime để mọi thành viên thấy cập nhật ngay lập tức
 do $$
 begin
   alter publication supabase_realtime add table public.ttkt_programs;
