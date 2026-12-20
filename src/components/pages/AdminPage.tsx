@@ -713,7 +713,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       })
                     }
                   >
-                    <option value="vercel_resend">Vercel API + Resend Free</option>
+                    <option value="vercel_resend">Vercel API (Gmail SMTP / Resend)</option>
                     <option value="webhook">Webhook (Google Apps Script / n8n)</option>
                     <option value="mailto_only">Chỉ nút Mở Mail thủ công</option>
                   </select>

@@ -141,10 +141,10 @@ export async function dispatchNotificationEmail(
       if (data.fallback) {
         return {
           emailStatus: 'queued_local',
-          emailNote: data.error || 'Chưa gắn RESEND_API_KEY',
+          emailNote: data.error || 'Chưa cấu hình Email trên Vercel',
         };
       }
-      return { emailStatus: 'failed', emailNote: data.error || 'Lỗi Resend' };
+      return { emailStatus: 'failed', emailNote: data.error || 'Lỗi gửi Email' };
     } catch {
       return {
         emailStatus: 'queued_local',

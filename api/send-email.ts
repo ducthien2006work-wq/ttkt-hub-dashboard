@@ -1,5 +1,9 @@
-// Vercel Serverless Function (Free Tier) for sending automated emails via Resend API
-// Set RESEND_API_KEY and optional EMAIL_FROM in Vercel Environment Variables.
+// Vercel Serverless Function (Free Tier) for sending automated emails.
+// Primary: Gmail SMTP via App Password (GMAIL_USER + GMAIL_APP_PASSWORD).
+// Fallback: Resend API (RESEND_API_KEY + optional EMAIL_FROM).
+import nodemailer from 'nodemailer';
+
+declare const process: { env: Record<string, string | undefined> };
 
 interface IncomingReq {
   method?: string;
@@ -18,52 +22,120 @@ interface OutgoingRes {
   json: (payload: unknown) => void;
 }
 
+const MAX_RECIPIENTS = 20;
+
 export default async function handler(req: IncomingReq, res: OutgoingRes) {
   if (req.method !== 'POST') {
     res.status(405).json({ ok: false, error: 'Method not allowed' });
     return;
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
+  const gmailUser = (process.env.GMAIL_USER || '').trim();
+  const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+
+  if (!(gmailUser && gmailPass) && !resendKey) {
     res.status(200).json({
       ok: false,
       fallback: true,
-      error: 'Chưa cấu hình RESEND_API_KEY trên Vercel',
+      error: 'Chưa cấu hình GMAIL_APP_PASSWORD (hoặc RESEND_API_KEY) trên Vercel',
     });
     return;
   }
 
   const body = req.body || {};
-  const toList = (Array.isArray(body.to) ? body.to : body.to ? [body.to] : []).filter(
-    (e) => typeof e === 'string' && e.includes('@')
-  );
-  const ccList = (Array.isArray(body.cc) ? body.cc : []).filter(
-    (e) => typeof e === 'string' && e.includes('@')
-  );
+  const rawTo = Array.isArray(body.to) ? body.to : body.to ? [body.to] : [];
+  const rawCc = Array.isArray(body.cc) ? body.cc : [];
 
-  if (toList.length === 0 || !body.subject) {
+  const toSeen = new Set<string>();
+  const toList: string[] = [];
+  for (const entry of rawTo) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed.includes('@') || toSeen.has(key)) continue;
+    toSeen.add(key);
+    toList.push(trimmed);
+  }
+
+  const ccSeen = new Set<string>(toSeen);
+  const ccList: string[] = [];
+  for (const entry of rawCc) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed.includes('@') || ccSeen.has(key)) continue;
+    ccSeen.add(key);
+    ccList.push(trimmed);
+  }
+
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  if (toList.length === 0 || !subject) {
     res.status(400).json({ ok: false, error: 'Thiếu email người nhận hoặc tiêu đề' });
     return;
   }
 
-  const fromAddr =
-    process.env.EMAIL_FROM || `${body.senderName || 'TTKT Hub'} <onboarding@resend.dev>`;
+  const finalTo = toList.slice(0, MAX_RECIPIENTS);
+  const remainingSlots = Math.max(0, MAX_RECIPIENTS - finalTo.length);
+  const finalCc = ccList.slice(0, remainingSlots);
+
+  const senderName = (body.senderName || 'TTKT Hub').trim() || 'TTKT Hub';
+  const textBody = typeof body.text === 'string' ? body.text : '';
+  const htmlBody =
+    typeof body.html === 'string' && body.html
+      ? body.html
+      : `<pre style="font-family:sans-serif">${textBody}</pre>`;
+
+  // Primary path: Gmail SMTP via App Password
+  if (gmailUser && gmailPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        auth: {
+          user: gmailUser,
+          pass: gmailPass,
+        },
+      });
+
+      const info = await transporter.sendMail({
+        from: { name: senderName, address: gmailUser },
+        to: finalTo,
+        ...(finalCc.length > 0 ? { cc: finalCc } : {}),
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+
+      res.status(200).json({ ok: true, provider: 'gmail', id: info.messageId });
+      return;
+    } catch (err) {
+      res.status(200).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Lỗi gửi qua Gmail SMTP',
+      });
+      return;
+    }
+  }
+
+  // Fallback path: Resend API
+  const fromAddr = process.env.EMAIL_FROM || `${senderName} <onboarding@resend.dev>`;
 
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${resendKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         from: fromAddr,
-        to: toList,
-        ...(ccList.length > 0 ? { cc: ccList } : {}),
-        subject: body.subject,
-        html: body.html || `<pre style="font-family:sans-serif">${body.text || ''}</pre>`,
-        text: body.text || '',
+        to: finalTo,
+        ...(finalCc.length > 0 ? { cc: finalCc } : {}),
+        subject,
+        html: htmlBody,
+        text: textBody,
       }),
     });
 
@@ -76,7 +148,7 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
       return;
     }
 
-    res.status(200).json({ ok: true, id: data?.id });
+    res.status(200).json({ ok: true, provider: 'resend', id: data?.id });
   } catch (err) {
     res.status(200).json({
       ok: false,
