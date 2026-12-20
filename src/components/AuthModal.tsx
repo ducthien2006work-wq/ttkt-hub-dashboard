@@ -22,6 +22,7 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
     signInDemo,
     signInSupabase,
     signUpSupabase,
+    signInWithGoogle,
     configureSupabase,
   } = useWorkspace();
 
@@ -55,6 +56,14 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
         ? await signInSupabase(email, password)
         : await signUpSupabase(email, password, name);
     setFeedback({ text: res.message, isError: !res.ok });
+    setSubmitting(false);
+  };
+
+  const handleGoogleLogin = async () => {
+    setSubmitting(true);
+    setFeedback(null);
+    const res = await signInWithGoogle();
+    if (!res.ok) setFeedback({ text: res.message, isError: true });
     setSubmitting(false);
   };
 
@@ -216,6 +225,41 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
                   Chưa cấu hình Supabase.
                 </div>
+              )}
+              {cloudConfigured && (
+                <>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleGoogleLogin()}
+                    className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                  >
+                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.73-4.95H1.26v3.1A12 12 0 0 0 12 24z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.27 14.3a7.22 7.22 0 0 1 0-4.6V6.6H1.26a12 12 0 0 0 0 10.8l4.01-3.1z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.76 0 3.34.6 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.26 6.6l4.01 3.1C6.22 6.86 8.87 4.75 12 4.75z"
+                      />
+                    </svg>
+                    Tiếp tục với Google
+                  </button>
+                  <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="h-px flex-1 bg-slate-200" />
+                    <span>hoặc dùng Email</span>
+                    <span className="h-px flex-1 bg-slate-200" />
+                  </div>
+                </>
               )}
               {mode === 'signup' && (
                 <div>

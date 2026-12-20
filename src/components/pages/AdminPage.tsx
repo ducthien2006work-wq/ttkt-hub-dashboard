@@ -753,10 +753,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Mail className="h-5 w-5 brand-text" />
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-bold text-slate-900">
                       Email &amp; Thông báo ({activeProgram.config.code})
                     </h2>
+                    <Badge tone="emerald">Tự động quét 08:00 (VN)</Badge>
                   </div>
                 </div>
                 <button type="button" onClick={() => void handleTestEmail()} className={secondaryBtnCls}>

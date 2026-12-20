@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarDays,
+  CalendarPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   Megaphone,
@@ -32,6 +34,7 @@ import {
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { mapContentStatusToTaskStatus, syncContentPostToTasks } from '../../lib/contentTaskSync';
+import { buildGoogleCalendarUrl, buildStandardFileName } from '../../lib/googleCalendar';
 import { exportContentCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
 import {
@@ -981,13 +984,54 @@ export const ContentPage: React.FC = () => {
             <span>Tự đồng bộ sang Task Tracking (Caption TT &amp; Ấn phẩm KT)</span>
           </label>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className={secondaryBtnCls} onClick={() => setModalOpen(false)}>
-              Hủy
-            </button>
-            <button type="submit" className={primaryBtnCls}>
-              Lưu
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const fname = buildStandardFileName(
+                    config.code,
+                    `${editing.code ? `${editing.code} - ` : ''}${editing.title || 'Bai-dang'}`
+                  );
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(fname).catch(() => undefined);
+                  }
+                  notify(`Đã copy: ${fname}`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" /> Copy tên file Drive
+              </button>
+              {editing.onAirDate && (
+                <a
+                  href={buildGoogleCalendarUrl({
+                    title: `[${config.code}] On-Air: ${editing.code} – ${editing.title || 'Bài đăng'}`,
+                    details: [
+                      `Kênh: ${editing.platform}`,
+                      editing.ttPic ? `Caption (TT): ${editing.ttPic}` : '',
+                      editing.ktPic ? `Ấn phẩm (KT): ${editing.ktPic}` : '',
+                      editing.direction || '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                    allDayDate: editing.onAirDate,
+                  })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5 brand-text" /> Google Calendar
+                </a>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" className={secondaryBtnCls} onClick={() => setModalOpen(false)}>
+                Hủy
+              </button>
+              <button type="submit" className={primaryBtnCls}>
+                Lưu
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

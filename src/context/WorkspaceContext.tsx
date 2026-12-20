@@ -69,6 +69,7 @@ interface WorkspaceContextValue {
   isAdmin: boolean;
   signInSupabase: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
   signUpSupabase: (email: string, password: string, name: string) => Promise<{ ok: boolean; message: string }>;
+  signInWithGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
   configureSupabase: (url: string, anonKey: string) => Promise<{ ok: boolean; message: string }>;
   refreshFromCloud: () => Promise<void>;
@@ -938,6 +939,32 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     []
   );
 
+  const signInWithGoogle = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const client = getSupabaseClient();
+    if (!client) {
+      return { ok: false, message: 'Chưa cấu hình Supabase URL & Anon Key.' };
+    }
+    const { error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    if (error) {
+      const raw = error.message || '';
+      if (/not enabled|unsupported provider/i.test(raw)) {
+        return {
+          ok: false,
+          message:
+            'Chưa bật Google Login trên Supabase (Authentication → Providers → Google). Bạn vẫn có thể đăng nhập bằng Email/Mật khẩu.',
+        };
+      }
+      return { ok: false, message: raw };
+    }
+    return { ok: true, message: 'Đang chuyển tới trang đăng nhập Google...' };
+  }, []);
+
   const signOut = useCallback(async () => {
     const client = getSupabaseClient();
     if (client && user?.mode === 'supabase') {
@@ -1382,6 +1409,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     isAdmin: isSuperAdmin(user),
     signInSupabase,
     signUpSupabase,
+    signInWithGoogle,
     signOut,
     configureSupabase,
     refreshFromCloud,

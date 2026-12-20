@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   Bell,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
+  Download,
   ExternalLink,
   MapPin,
   Pencil,
@@ -29,6 +31,7 @@ import {
   getMeetingRecipients,
   getNextMeetingOccurrence,
 } from '../../lib/meetings';
+import { buildGoogleCalendarUrl, downloadMeetingIcs } from '../../lib/googleCalendar';
 import {
   Badge,
   EmptyState,
@@ -402,8 +405,32 @@ export const SchedulePage: React.FC = () => {
                     </p>
                   )}
 
-                  {perms.isCore && (
-                    <div className="flex justify-end pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={buildGoogleCalendarUrl({
+                          title: `[${config.code}] ${mtg.title}`,
+                          details: [mtg.agenda, mtg.meetingLink ? `Link họp: ${mtg.meetingLink}` : '']
+                            .filter(Boolean)
+                            .join('\n'),
+                          location: mtg.meetingLink || mtg.location,
+                          meeting: mtg,
+                        })}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5 brand-text" /> Google Calendar
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => downloadMeetingIcs(mtg, config.code)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-500" /> .ics
+                      </button>
+                    </div>
+                    {perms.isCore && (
                       <button
                         type="button"
                         onClick={() => void dispatchMeetingEmail(mtg, 'reminder')}
@@ -411,8 +438,8 @@ export const SchedulePage: React.FC = () => {
                       >
                         <Bell className="h-3.5 w-3.5" /> Nhắc họp ngay
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               );
             })}

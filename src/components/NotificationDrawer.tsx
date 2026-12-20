@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -53,6 +53,15 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [scanning, setScanning] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, open]);
 
   const filtered = useMemo(() => {
     return notifications.filter((n) => {

@@ -7,7 +7,9 @@ import {
   CheckCircle2,
   CheckSquare,
   Clock,
+  Copy,
   FileCheck2,
+  FolderOpen,
   Megaphone,
   Palette,
   Sparkles,
@@ -16,8 +18,9 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { ModuleKey } from '../../types/dashboard';
-import { SCHEDULE_DAY_LABELS, formatDayMonth, formatVND, getDeadlineMeta } from '../../lib/utils';
+import { SCHEDULE_DAY_LABELS, formatDayMonth, formatVND, getDeadlineMeta, safeUrl } from '../../lib/utils';
 import { getNextMeetingOccurrence } from '../../lib/meetings';
+import { buildStandardFileName } from '../../lib/googleCalendar';
 import { getPermissions } from '../../lib/permissions';
 import { Badge, StatCard } from '../ui/Modal';
 import { DonutChart, TrendAreaChart } from '../ui/Charts';
@@ -299,6 +302,17 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
               <Megaphone className="h-3.5 w-3.5" />
               Content
             </button>
+            {config.driveFolderUrl && (
+              <a
+                href={safeUrl(config.driveFolderUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3.5 py-2 text-xs font-bold text-white backdrop-blur transition hover:bg-white/30"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Google Drive
+              </a>
+            )}
           </div>
         </div>
       </div>
@@ -510,11 +524,23 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
           </div>
 
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-slate-500">Tên file public:</span>
-              <code className="rounded bg-white px-2 py-0.5 font-bold text-slate-800 border border-slate-200">
-                [ĐTN][{config.code}] Tên file
-              </code>
+              <button
+                type="button"
+                onClick={() => {
+                  const prefix = buildStandardFileName(config.code, '');
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(prefix).catch(() => undefined);
+                  }
+                  notify(`Đã copy tiền tố: ${prefix}`);
+                }}
+                title="Bấm để copy tiền tố tên file chuẩn"
+                className="inline-flex items-center gap-1.5 rounded bg-white px-2 py-0.5 font-mono font-bold text-slate-800 border border-slate-200 hover:bg-slate-100 cursor-pointer"
+              >
+                <span>[ĐTN][{config.code}] Tên file</span>
+                <Copy className="h-3 w-3 text-slate-400" />
+              </button>
             </div>
             <div className="flex items-center justify-between">
               <span className="font-medium text-slate-500">Hashtag chuẩn:</span>

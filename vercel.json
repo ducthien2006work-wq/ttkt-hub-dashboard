@@ -1,8 +1,21 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "functions": {
+    "api/daily-reminders.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "daily-reminders": {
+      "schedule": "0 8 * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "function": "api/daily-reminders"
+    }
+  }
 }

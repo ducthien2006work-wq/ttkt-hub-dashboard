@@ -79,6 +79,7 @@ export interface ProgramConfig {
   avoidedColorPairs?: AvoidedColorPair[];
   eventDate?: string;
   hashtag?: string;
+  driveFolderUrl?: string;
   externalTeams: string[];
   taskSections: string[];
   platforms: string[];

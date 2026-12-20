@@ -42,6 +42,7 @@ export const SettingsPage: React.FC<{ onOpenAdmin?: () => void }> = ({ onOpenAdm
   const [period, setPeriod] = useState(config.period);
   const [eventDate, setEventDate] = useState(config.eventDate || '');
   const [hashtag, setHashtag] = useState(config.hashtag || '');
+  const [driveFolderUrl, setDriveFolderUrl] = useState(config.driveFolderUrl || '');
   const [budget, setBudget] = useState(String(config.budget));
   const [primaryColor, setPrimaryColor] = useState(config.primaryColor);
   const [accentColor, setAccentColor] = useState(config.accentColor);
@@ -60,6 +61,7 @@ export const SettingsPage: React.FC<{ onOpenAdmin?: () => void }> = ({ onOpenAdm
     setPeriod(config.period);
     setEventDate(config.eventDate || '');
     setHashtag(config.hashtag || '');
+    setDriveFolderUrl(config.driveFolderUrl || '');
     setBudget(String(config.budget));
     setPrimaryColor(config.primaryColor);
     setAccentColor(config.accentColor);
@@ -81,6 +83,7 @@ export const SettingsPage: React.FC<{ onOpenAdmin?: () => void }> = ({ onOpenAdm
         period: period.trim(),
         eventDate,
         hashtag: hashtag.trim(),
+        driveFolderUrl: driveFolderUrl.trim(),
         budget: Math.max(0, Number(budget) || 0),
         primaryColor,
         accentColor,
@@ -210,6 +213,16 @@ export const SettingsPage: React.FC<{ onOpenAdmin?: () => void }> = ({ onOpenAdm
                 className={inputCls}
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelCls}>Link thư mục Google Drive chung</label>
+              <input
+                type="url"
+                className={inputCls}
+                placeholder="https://drive.google.com/drive/folders/..."
+                value={driveFolderUrl}
+                onChange={(e) => setDriveFolderUrl(e.target.value)}
               />
             </div>
           </div>
