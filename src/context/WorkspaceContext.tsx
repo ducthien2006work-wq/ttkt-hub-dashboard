@@ -27,7 +27,7 @@ import {
   writeLocalUser,
 } from '../lib/storage';
 import { getSupabaseClient, getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
-import { createDeadlineNotifications, dispatchNotificationEmail } from '../lib/notifications';
+import { createDeadlineNotifications, dispatchNotificationEmail, getCoreReviewers } from '../lib/notifications';
 import { getOwnerEmails, isOwnerEmail, isSuperAdmin } from '../lib/admin';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
@@ -79,6 +79,7 @@ interface WorkspaceContextValue {
     patch: Pick<Member, 'backupContactName' | 'backupPhone' | 'backupEmail' | 'backupChannel' | 'backupNote'>
   ) => void;
   pendingProfiles: CloudMemberProfile[];
+  coreReviewers: Member[];
   refreshPendingProfiles: () => Promise<void>;
   reloadCurrentUser: () => Promise<void>;
   submitJoinRequest: (input: {
@@ -127,6 +128,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [cloudMeta, setCloudMeta] = useState(() => getSupabaseConfig());
   const [pendingProfiles, setPendingProfiles] = useState<CloudMemberProfile[]>([]);
+  const [coreCloudReviewers, setCoreCloudReviewers] = useState<Member[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     getSupabaseConfig().source !== 'none' ? 'syncing' : 'local'
   );
@@ -348,15 +350,106 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [canReviewCloudProfiles]);
 
+  const refreshCoreCloudReviewers = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client || !isApprovedCloudUser) {
+      setCoreCloudReviewers([]);
+      return;
+    }
+    try {
+      const { data, error } = await client
+        .from('ttkt_profiles')
+        .select('id, email, full_name, role, is_owner, approval_status, onboarding_data')
+        .or('is_owner.eq.true,and(approval_status.eq.approved,role.in.(Leader,Vice-Leader))');
+      if (!error && data) {
+        const mapped: Member[] = (
+          data as {
+            id: string;
+            email?: string | null;
+            full_name?: string | null;
+            role?: AuthUser['role'];
+            is_owner?: boolean;
+            onboarding_data?: OnboardingProfileData | null;
+          }[]
+        ).map((row) => {
+          const ob = row.onboarding_data || {};
+          const role: Member['role'] = row.is_owner
+            ? 'Leader'
+            : row.role === 'Vice-Leader'
+            ? 'Vice-Leader'
+            : 'Leader';
+          return {
+            id: `cloud-${row.id}`,
+            fullName: (row.full_name || row.email?.split('@')[0] || 'Leader').trim(),
+            nickname: ob.nickname || '',
+            classUnit: ob.classUnit || '',
+            dob: '',
+            studentId: ob.studentId || '',
+            phone: ob.phone || '',
+            email: (row.email || '').trim(),
+            socialLink: ob.socialLink || '',
+            role,
+            track: ob.track || 'Truyền thông',
+            skills: ob.skills || [],
+            backupChannel: ob.backupChannel || '',
+            backupPhone: ob.backupPhone || '',
+            backupEmail: ob.backupEmail || '',
+          };
+        });
+        setCoreCloudReviewers(mapped);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isApprovedCloudUser]);
+
+  const coreReviewers = useMemo(() => {
+    const merged: Member[] = [];
+    const seen = new Set<string>();
+    const addUnique = (m: Member) => {
+      const emailKey = m.email?.trim().toLowerCase();
+      const nameKey = m.fullName?.trim().toLowerCase();
+      if (!emailKey && !nameKey) return;
+      const key = emailKey ? `e:${emailKey}` : `n:${nameKey}`;
+      if (seen.has(key)) return;
+      if (emailKey && nameKey && seen.has(`n:${nameKey}`)) return;
+      seen.add(key);
+      if (nameKey) seen.add(`n:${nameKey}`);
+      merged.push(m);
+    };
+
+    getCoreReviewers(activeProgram.members).forEach(addUnique);
+    coreCloudReviewers.forEach(addUnique);
+
+    if (user && (user.isOwner || user.role === 'Leader' || user.role === 'Vice-Leader')) {
+      addUnique({
+        id: `user-${user.id}`,
+        fullName: user.name || user.email.split('@')[0] || 'Leader',
+        nickname: '',
+        classUnit: '',
+        dob: '',
+        studentId: '',
+        phone: '',
+        email: user.email || '',
+        socialLink: '',
+        role: user.isOwner ? 'Leader' : user.role === 'Vice-Leader' ? 'Vice-Leader' : 'Leader',
+        track: 'Truyền thông',
+        skills: [],
+      });
+    }
+    return merged;
+  }, [activeProgram.members, coreCloudReviewers, user]);
+
   // Load & subscribe to realtime program updates ONLY for approved cloud users
   useEffect(() => {
     if (!isApprovedCloudUser || !getSupabaseClient()) return;
     void refreshFromCloud();
+    void refreshCoreCloudReviewers();
     const unsub = subscribeToCloudPrograms(() => {
       void refreshFromCloud();
     });
     return unsub;
-  }, [isApprovedCloudUser, refreshFromCloud]);
+  }, [isApprovedCloudUser, refreshCoreCloudReviewers, refreshFromCloud]);
 
   // Subscribe to ttkt_profiles realtime updates (pending user unlock + Leader approval queue)
   useEffect(() => {
@@ -372,6 +465,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           { event: '*', schema: 'public', table: 'ttkt_profiles' },
           () => {
             void refreshPendingProfiles();
+            void refreshCoreCloudReviewers();
+          }
+        )
+        .subscribe();
+      return () => {
+        void client.removeChannel(channel);
+      };
+    }
+
+    if (isApprovedCloudUser) {
+      const channel = client
+        .channel(`ttkt_profiles_reviewers_${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ttkt_profiles' },
+          () => {
+            void refreshCoreCloudReviewers();
           }
         )
         .subscribe();
@@ -395,7 +505,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         void client.removeChannel(channel);
       };
     }
-  }, [canReviewCloudProfiles, isApprovedCloudUser, refreshPendingProfiles, reloadCurrentUser, user]);
+  }, [
+    canReviewCloudProfiles,
+    isApprovedCloudUser,
+    refreshCoreCloudReviewers,
+    refreshPendingProfiles,
+    reloadCurrentUser,
+    user,
+  ]);
 
   const scheduleCloudSave = useCallback(
     (program: ProgramData) => {
@@ -444,6 +561,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const createProgram = useCallback(
     (input: CreateBlankProgramInput) => {
       const created = createBlankProgram(input);
+      if (user) {
+        const creatorMember: Member = {
+          id: uid('m'),
+          fullName: user.name || user.email.split('@')[0] || 'Leader',
+          nickname: '',
+          classUnit: '',
+          dob: '',
+          studentId: '',
+          phone: '',
+          email: user.email || '',
+          socialLink: '',
+          role: user.isOwner ? 'Leader' : user.role === 'Viewer' ? 'Support' : user.role,
+          track: 'Truyền thông',
+          skills: [],
+        };
+        created.members = [creatorMember, ...created.members];
+      }
       setPrograms((prev) => {
         const next = [created, ...prev];
         writeLocalPrograms(next);
@@ -454,7 +588,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       notify(`Đã tạo chương trình "${created.config.name}" (${created.config.code})`);
       return created;
     },
-    [notify, scheduleCloudSave, setActiveProgramId]
+    [notify, scheduleCloudSave, setActiveProgramId, user]
   );
 
   const duplicateProgramStructure = useCallback(
@@ -1065,6 +1199,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     resendNotificationEmail,
     updateMemberBackupContact,
     pendingProfiles,
+    coreReviewers,
     refreshPendingProfiles,
     reloadCurrentUser,
     submitJoinRequest,

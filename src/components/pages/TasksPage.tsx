@@ -29,7 +29,6 @@ import {
 import {
   collectRecipientEmails,
   findMemberByName,
-  getCoreReviewers,
   getNotificationSettings,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
@@ -80,11 +79,10 @@ const emptyTask = (defaultSection: string): TaskItem => ({
 });
 
 export const TasksPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, pushNotification, notify } = useWorkspace();
+  const { user, activeProgram, updateActiveProgram, pushNotification, coreReviewers, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { tasks, members, config } = activeProgram;
   const notifSettings = getNotificationSettings(config);
-  const coreReviewers = useMemo(() => getCoreReviewers(members), [members]);
   const [importOpen, setImportOpen] = useState(false);
 
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
@@ -167,7 +165,9 @@ export const TasksPage: React.FC = () => {
 
   const notifyTaskSubmitted = (task: TaskItem, reason: string) => {
     if (!notifSettings.notifyOnSubmit) return;
-    const targetReviewer = task.reviewer ? findMemberByName(members, task.reviewer) : undefined;
+    const targetReviewer = task.reviewer
+      ? findMemberByName(coreReviewers, task.reviewer) || findMemberByName(members, task.reviewer)
+      : undefined;
     const fallbackList = coreReviewers;
     const mainRecipient = targetReviewer || fallbackList[0];
     const ccEmails = targetReviewer

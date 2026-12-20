@@ -29,7 +29,6 @@ import {
 import {
   collectRecipientEmails,
   findMemberByName,
-  getCoreReviewers,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { exportContentCsv } from '../../lib/csv';
@@ -55,7 +54,7 @@ const TRACK_STATUSES: ContentTrackStatus[] = [
 ];
 
 export const ContentPage: React.FC = () => {
-  const { user, activeProgram, updateActiveProgram, pushNotification, notify } = useWorkspace();
+  const { user, activeProgram, updateActiveProgram, pushNotification, coreReviewers, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { contentPosts, members, config } = activeProgram;
   const [importOpen, setImportOpen] = useState(false);
@@ -131,7 +130,7 @@ export const ContentPage: React.FC = () => {
     if (!target) return;
     const nextVal = !target[field];
     if (field === 'submittedToLead' && nextVal) {
-      const reviewers = getCoreReviewers(members);
+      const reviewers = coreReviewers;
       const main = reviewers[0];
       void pushNotification({
         type: 'content_approval',
