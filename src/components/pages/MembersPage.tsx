@@ -97,16 +97,22 @@ export const MembersPage: React.FC = () => {
   });
 
   const openMyBackupModal = (preferredId?: string) => {
-    const matched =
-      (preferredId && members.find((m) => m.id === preferredId)) ||
-      members.find(
-        (m) =>
-          (user?.email && m.email.toLowerCase() === user.email.toLowerCase()) ||
-          (user?.name && m.fullName.toLowerCase().includes(user.name.toLowerCase()))
-      ) ||
-      members[0];
+    const uEmail = (user?.email || '').trim().toLowerCase();
+    const uName = (user?.name || '').trim().toLowerCase();
+    const matchedSelf =
+      (uEmail && members.find((m) => m.email.trim().toLowerCase() === uEmail)) ||
+      (uName && members.find((m) => m.fullName.trim().toLowerCase() === uName)) ||
+      undefined;
+    const matched = perms.isCore
+      ? (preferredId && members.find((m) => m.id === preferredId)) || matchedSelf || members[0]
+      : matchedSelf;
     if (!matched) {
-      notify('Chưa có thành viên nào trong danh sách.', 'info');
+      notify(
+        perms.isCore
+          ? 'Chưa có thành viên nào trong danh sách.'
+          : 'Chưa tìm thấy hồ sơ thành viên của bạn trong danh sách.',
+        'info'
+      );
       return;
     }
     setBackupMemberId(matched.id);
@@ -1108,7 +1114,8 @@ export const MembersPage: React.FC = () => {
           <div>
             <label className={labelCls}>Thành viên *</label>
             <select
-              className={inputCls}
+              disabled={!perms.isCore}
+              className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-600`}
               value={backupMemberId}
               onChange={(e) => handleBackupMemberChange(e.target.value)}
             >

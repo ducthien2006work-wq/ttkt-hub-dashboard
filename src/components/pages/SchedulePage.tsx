@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { getPermissions } from '../../lib/permissions';
-import { WeeklyMeeting, WeeklyMeetingDay } from '../../types/dashboard';
+import { Member, WeeklyMeeting, WeeklyMeetingDay } from '../../types/dashboard';
 import {
   SCHEDULE_DAYS,
   SCHEDULE_DAY_LABELS,
@@ -66,9 +66,25 @@ export const SchedulePage: React.FC = () => {
   const { members, busySchedule, config } = activeProgram;
   const weeklyMeetings = activeProgram.weeklyMeetings || [];
 
+  const myMember = useMemo(() => {
+    if (!user) return null;
+    const uEmail = user.email.trim().toLowerCase();
+    if (uEmail) {
+      const byEmail = members.find((m) => m.email.trim().toLowerCase() === uEmail);
+      if (byEmail) return byEmail;
+    }
+    const uName = user.name.trim().toLowerCase();
+    if (uName) {
+      return members.find((m) => m.fullName.trim().toLowerCase() === uName) || null;
+    }
+    return null;
+  }, [members, user]);
+
   const [mode, setMode] = useState<'heatmap' | 'edit'>('heatmap');
   const [groupFilter, setGroupFilter] = useState<'ALL' | 'CORE'>('ALL');
-  const [selectedMemberId, setSelectedMemberId] = useState<string>(members[0]?.id || '');
+  const [selectedMemberId, setSelectedMemberId] = useState<string>(
+    myMember?.id || members[0]?.id || ''
+  );
   const [selectedSlot, setSelectedSlot] = useState<SlotHeatmapInfo | null>(null);
 
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
@@ -89,10 +105,34 @@ export const SchedulePage: React.FC = () => {
     [members, busySchedule, filteredMemberIds]
   );
 
-  const currentMember = useMemo(
-    () => members.find((m) => m.id === selectedMemberId) || members[0] || null,
-    [members, selectedMemberId]
-  );
+  const currentMember = useMemo(() => {
+    if (!perms.isCore) return myMember;
+    return members.find((m) => m.id === selectedMemberId) || myMember || members[0] || null;
+  }, [members, myMember, perms.isCore, selectedMemberId]);
+
+  const addSelfToMembers = () => {
+    if (!user) return;
+    const newMember: Member = {
+      id: uid('m'),
+      fullName: user.name || user.email.split('@')[0] || 'Thành viên',
+      nickname: '',
+      classUnit: '',
+      dob: '',
+      studentId: '',
+      phone: '',
+      email: user.email || '',
+      socialLink: '',
+      role: user.role === 'Leader' ? 'Leader' : user.role === 'Vice-Leader' ? 'Vice-Leader' : 'Member',
+      track: 'Truyền thông',
+      skills: [],
+    };
+    updateActiveProgram((prev) => ({
+      ...prev,
+      members: [...prev.members, newMember],
+    }));
+    setSelectedMemberId(newMember.id);
+    notify('Đã thêm bạn vào danh sách nhân sự để tick lịch bận!');
+  };
 
   const toggleBusySlot = (slotKey: string) => {
     if (!currentMember) return;
@@ -236,6 +276,7 @@ export const SchedulePage: React.FC = () => {
                 <Plus className="h-4 w-4" /> Chốt lịch họp
               </button>
             )}
+            {!perms.canContribute && <Badge tone="slate">Viewer · Chỉ xem</Badge>}
             {members.length > 0 && (
               <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
                 <button
@@ -538,23 +579,44 @@ export const SchedulePage: React.FC = () => {
             </div>
           </div>
         </>
+      ) : !currentMember ? (
+        <EmptyState
+          icon={<CalendarClock className="h-6 w-6" />}
+          title="Chưa tìm thấy hồ sơ thành viên của bạn"
+          description="Thêm hồ sơ của bạn vào danh sách nhân sự chương trình để tự tick lịch bận."
+          action={
+            user ? (
+              <button type="button" onClick={addSelfToMembers} className={primaryBtnCls}>
+                <Plus className="h-4 w-4" /> Thêm tôi vào danh sách để tick lịch
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-slate-600">Chọn thành viên:</span>
-              <select
-                className={`${inputCls} w-auto min-w-[220px] font-semibold`}
-                value={currentMember?.id || ''}
-                onChange={(e) => setSelectedMemberId(e.target.value)}
-              >
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} ({(busySchedule[m.id] || []).length} khung bận)
-                  </option>
-                ))}
-              </select>
-            </div>
+            {perms.isCore ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-bold text-slate-600">Chọn thành viên:</span>
+                <select
+                  className={`${inputCls} w-auto min-w-[220px] font-semibold`}
+                  value={currentMember.id}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                >
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName} ({(busySchedule[m.id] || []).length} khung bận)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-bold text-slate-500">Lịch bận của bạn:</span>
+                <span className="font-extrabold text-slate-900">{currentMember.fullName}</span>
+                <Badge tone="brand">{(busySchedule[currentMember.id] || []).length} khung bận</Badge>
+              </div>
+            )}
             <button
               type="button"
               onClick={clearMemberBusy}

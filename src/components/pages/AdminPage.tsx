@@ -186,9 +186,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       notify(`Không cập nhật được quyền: ${error.message}`, 'error');
       return;
     }
+    const targetProfile = cloudProfiles.find((p) => p.id === profileId);
     setCloudProfiles((prev) =>
       prev.map((p) => (p.id === profileId ? { ...p, role } : p))
     );
+    if (targetProfile?.email) {
+      const emailLower = targetProfile.email.trim().toLowerCase();
+      const memberRole = role === 'Viewer' ? 'Support' : role;
+      const hasMatch = activeProgram.members.some(
+        (m) => m.email.trim().toLowerCase() === emailLower
+      );
+      if (hasMatch) {
+        updateActiveProgram((prev) => ({
+          ...prev,
+          members: prev.members.map((m) =>
+            m.email.trim().toLowerCase() === emailLower ? { ...m, role: memberRole } : m
+          ),
+        }));
+      }
+    }
     notify(`Đã cập nhật vai trò thành ${role}.`);
   };
 
