@@ -82,9 +82,6 @@ export const SchedulePage: React.FC = () => {
 
   const [mode, setMode] = useState<'heatmap' | 'edit'>('heatmap');
   const [groupFilter, setGroupFilter] = useState<'ALL' | 'CORE'>('ALL');
-  const [selectedMemberId, setSelectedMemberId] = useState<string>(
-    myMember?.id || members[0]?.id || ''
-  );
   const [selectedSlot, setSelectedSlot] = useState<SlotHeatmapInfo | null>(null);
 
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
@@ -105,10 +102,8 @@ export const SchedulePage: React.FC = () => {
     [members, busySchedule, filteredMemberIds]
   );
 
-  const currentMember = useMemo(() => {
-    if (!perms.isCore) return myMember;
-    return members.find((m) => m.id === selectedMemberId) || myMember || members[0] || null;
-  }, [members, myMember, perms.isCore, selectedMemberId]);
+  // Strictly self-only busy schedule editing for ALL roles (Leader, Vice-Leader, Member)
+  const currentMember = myMember;
 
   const addSelfToMembers = () => {
     if (!user) return;
@@ -130,7 +125,6 @@ export const SchedulePage: React.FC = () => {
       ...prev,
       members: [...prev.members, newMember],
     }));
-    setSelectedMemberId(newMember.id);
     notify('Đã thêm bạn vào danh sách nhân sự để tick lịch bận!');
   };
 
@@ -595,34 +589,17 @@ export const SchedulePage: React.FC = () => {
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            {perms.isCore ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs font-bold text-slate-600">Chọn thành viên:</span>
-                <select
-                  className={`${inputCls} w-auto min-w-[220px] font-semibold`}
-                  value={currentMember.id}
-                  onChange={(e) => setSelectedMemberId(e.target.value)}
-                >
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.fullName} ({(busySchedule[m.id] || []).length} khung bận)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-slate-500">Lịch bận của bạn:</span>
-                <span className="font-extrabold text-slate-900">{currentMember.fullName}</span>
-                <Badge tone="brand">{(busySchedule[currentMember.id] || []).length} khung bận</Badge>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-slate-500">Lịch bận của bạn:</span>
+              <span className="font-extrabold text-slate-900">{currentMember.fullName}</span>
+              <Badge tone="brand">{(busySchedule[currentMember.id] || []).length} khung bận</Badge>
+            </div>
             <button
               type="button"
               onClick={clearMemberBusy}
               className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
             >
-              Xóa lịch bận
+              Xóa lịch bận của tôi
             </button>
           </div>
 

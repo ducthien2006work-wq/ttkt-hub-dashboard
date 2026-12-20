@@ -11,6 +11,7 @@ export interface RolePermissions {
   canApproveExpense: boolean;
   canEditGuidelines: boolean;
   canManageMembers: boolean;
+  canAssignRoles: boolean;
   canManagePrograms: boolean;
   canDeleteRecords: boolean;
   canDeleteProgram: boolean;
@@ -31,6 +32,7 @@ export function getPermissions(role: UserRole = 'Viewer'): RolePermissions {
     canApproveExpense: isCore,
     canEditGuidelines: isCore,
     canManageMembers: isCore,
+    canAssignRoles: isLeader,
     canManagePrograms: isCore,
     canDeleteRecords: isCore,
     canDeleteProgram: isLeader,
@@ -80,6 +82,7 @@ export const PERMISSION_MATRIX: PermissionMatrixRow[] = [
   { capability: 'Feedback task & duyệt bài (Trình / Duyệt đăng / On-Air)', leader: true, viceLeader: true, member: false, viewer: false },
   { capability: 'Đánh dấu Đã giải ngân thực chi', leader: true, viceLeader: true, member: false, viewer: false },
   { capability: 'Quản lý nhân sự, quy chế & xóa bản ghi', leader: true, viceLeader: true, member: false, viewer: false },
+  { capability: 'Phân quyền vai trò thành viên (Leader / Vice / Member / Viewer)', leader: true, viceLeader: false, member: false, viewer: false },
   { capability: 'Tạo chương trình mới, tùy biến màu & bật/tắt module', leader: true, viceLeader: true, member: false, viewer: false },
   { capability: 'Xóa chương trình, cấu hình Supabase & phân quyền thành viên (Riêng Owner tại /admin)', leader: true, viceLeader: false, member: false, viewer: false },
 ];

@@ -145,6 +145,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const userRef = useRef<AuthUser | null>(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = uid('toast');
@@ -273,7 +277,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
-      setUser({
+      const nextUser: AuthUser = {
         id: su.id,
         email: su.email || '',
         name: resolvedName,
@@ -284,19 +288,104 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         requestedProgramId: resolvedRequestedProgramId,
         onboardingData: resolvedOnboarding,
         rejectionReason: resolvedRejectionReason,
+      };
+
+      setUser((prev) => {
+        if (
+          prev &&
+          prev.id === nextUser.id &&
+          prev.email === nextUser.email &&
+          prev.name === nextUser.name &&
+          prev.role === nextUser.role &&
+          prev.mode === nextUser.mode &&
+          Boolean(prev.isOwner) === Boolean(nextUser.isOwner) &&
+          prev.approvalStatus === nextUser.approvalStatus &&
+          (prev.requestedProgramId || null) === (nextUser.requestedProgramId || null) &&
+          (prev.rejectionReason || null) === (nextUser.rejectionReason || null) &&
+          JSON.stringify(prev.onboardingData || null) === JSON.stringify(nextUser.onboardingData || null)
+        ) {
+          return prev;
+        }
+        if (prev && prev.id === nextUser.id && prev.role !== nextUser.role) {
+          notify(`Vai trò tài khoản của bạn đã được cập nhật thành ${nextUser.role}.`, 'info');
+        }
+        return nextUser;
       });
     },
-    []
+    [notify]
   );
 
   const reloadCurrentUser = useCallback(async () => {
     const client = getSupabaseClient();
     if (!client) return;
-    const { data } = await client.auth.getUser();
-    if (data?.user) {
-      await fetchAndSetCloudUser(data.user);
+    const current = userRef.current;
+    if (current?.id && current.mode === 'supabase') {
+      try {
+        const { data: profile, error } = await client
+          .from('ttkt_profiles')
+          .select(
+            'full_name, role, is_owner, approval_status, requested_program_id, onboarding_data, rejection_reason'
+          )
+          .eq('id', current.id)
+          .maybeSingle();
+        if (!error && profile) {
+          const nextIsOwner = profile.is_owner === true || isOwnerEmail(current.email);
+          const nextRole: AuthUser['role'] = nextIsOwner
+            ? 'Leader'
+            : ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)
+            ? (profile.role as AuthUser['role'])
+            : current.role;
+          const nextApproval: ApprovalStatus = nextIsOwner
+            ? 'approved'
+            : ['pending', 'approved', 'rejected'].includes(profile.approval_status)
+            ? (profile.approval_status as ApprovalStatus)
+            : current.approvalStatus || 'pending';
+          const nextName = profile.full_name || current.name;
+          const nextReqProg = (profile.requested_program_id as string | null) || null;
+          const nextOb = (profile.onboarding_data as OnboardingProfileData | null) || null;
+          const nextRej = (profile.rejection_reason as string | null) || null;
+
+          setUser((prev) => {
+            if (
+              prev &&
+              prev.id === current.id &&
+              prev.role === nextRole &&
+              prev.name === nextName &&
+              Boolean(prev.isOwner) === nextIsOwner &&
+              prev.approvalStatus === nextApproval &&
+              (prev.requestedProgramId || null) === nextReqProg &&
+              (prev.rejectionReason || null) === nextRej &&
+              JSON.stringify(prev.onboardingData || null) === JSON.stringify(nextOb)
+            ) {
+              return prev;
+            }
+            if (prev && prev.id === current.id && prev.role !== nextRole) {
+              notify(`Vai trò tài khoản của bạn đã được cập nhật thành ${nextRole}.`, 'info');
+            }
+            return {
+              id: current.id,
+              email: current.email,
+              name: nextName,
+              role: nextRole,
+              mode: 'supabase',
+              isOwner: nextIsOwner,
+              approvalStatus: nextApproval,
+              requestedProgramId: nextReqProg,
+              onboardingData: nextOb,
+              rejectionReason: nextRej,
+            };
+          });
+          return;
+        }
+      } catch {
+        // fall through to auth session lookup
+      }
     }
-  }, [fetchAndSetCloudUser]);
+    const { data } = await client.auth.getSession();
+    if (data?.session?.user) {
+      await fetchAndSetCloudUser(data.session.user);
+    }
+  }, [fetchAndSetCloudUser, notify]);
 
   // Check Supabase auth session on mount / config change
   useEffect(() => {
@@ -457,79 +546,122 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     void refreshCoreCloudReviewers();
     const unsub = subscribeToCloudPrograms(() => {
       void refreshFromCloud();
+      void reloadCurrentUser();
     });
     return unsub;
-  }, [isApprovedCloudUser, refreshCoreCloudReviewers, refreshFromCloud]);
+  }, [isApprovedCloudUser, refreshCoreCloudReviewers, refreshFromCloud, reloadCurrentUser]);
 
-  // Subscribe to ttkt_profiles realtime updates (pending user unlock + live role reload + Leader approval queue)
+  // 4-layer live sync for Cloud user profile/role:
+  // (1) Dedicated self-row Realtime UPDATE channel for ALL Cloud users
+  // (2) All-profiles Realtime channel for Leaders/approved reviewers
+  // (3) Window focus / tab visibilitychange reload
+  // (4) Gentle 15s visible-tab polling fallback (no re-render when unchanged)
   const userId = user?.id;
   const userMode = user?.mode;
   useEffect(() => {
     const client = getSupabaseClient();
     if (!client || !userId || userMode !== 'supabase') return;
 
-    const handleSelfChange = (payload: { new?: unknown }) => {
-      const changedId = (payload?.new as { id?: string } | null)?.id;
-      if (!changedId || changedId === userId) {
-        void reloadCurrentUser();
+    const applySelfPayload = (payload: { new?: unknown }) => {
+      const row = payload?.new as {
+        id?: string;
+        role?: string;
+        is_owner?: boolean;
+        approval_status?: string;
+        full_name?: string;
+      } | null;
+      if (row && row.id === userId) {
+        setUser((prev) => {
+          if (!prev || prev.id !== userId) return prev;
+          const nextIsOwner = row.is_owner === true || Boolean(prev.isOwner);
+          const nextRole: AuthUser['role'] = nextIsOwner
+            ? 'Leader'
+            : row.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(row.role)
+            ? (row.role as AuthUser['role'])
+            : prev.role;
+          const nextApproval: ApprovalStatus = nextIsOwner
+            ? 'approved'
+            : row.approval_status && ['pending', 'approved', 'rejected'].includes(row.approval_status)
+            ? (row.approval_status as ApprovalStatus)
+            : prev.approvalStatus || 'pending';
+          const nextName = row.full_name || prev.name;
+          if (
+            prev.role === nextRole &&
+            prev.approvalStatus === nextApproval &&
+            prev.name === nextName &&
+            Boolean(prev.isOwner) === nextIsOwner
+          ) {
+            return prev;
+          }
+          if (prev.role !== nextRole) {
+            notify(`Vai trò tài khoản của bạn đã được cập nhật thành ${nextRole}.`, 'info');
+          }
+          return {
+            ...prev,
+            role: nextRole,
+            isOwner: nextIsOwner,
+            approvalStatus: nextApproval,
+            name: nextName,
+          };
+        });
       }
+      void reloadCurrentUser();
     };
 
-    if (canReviewCloudProfiles) {
-      void refreshPendingProfiles();
-      const channel = client
-        .channel(`ttkt_profiles_leader_${userId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'ttkt_profiles' },
-          (payload) => {
-            void refreshPendingProfiles();
-            void refreshCoreCloudReviewers();
-            handleSelfChange(payload);
-          }
-        )
-        .subscribe();
-      return () => {
-        void client.removeChannel(channel);
-      };
-    }
+    const selfChannel = client
+      .channel(`ttkt_profiles_self_${userId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'ttkt_profiles', filter: `id=eq.${userId}` },
+        applySelfPayload
+      )
+      .subscribe();
 
-    if (isApprovedCloudUser) {
-      const channel = client
-        .channel(`ttkt_profiles_reviewers_${userId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'ttkt_profiles' },
-          (payload) => {
-            void refreshCoreCloudReviewers();
-            handleSelfChange(payload);
-          }
-        )
-        .subscribe();
-      return () => {
-        void client.removeChannel(channel);
-      };
-    }
+    const extraChannel =
+      canReviewCloudProfiles || isApprovedCloudUser
+        ? client
+            .channel(`ttkt_profiles_watch_${userId}`)
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'ttkt_profiles' },
+              (payload) => {
+                if (canReviewCloudProfiles) void refreshPendingProfiles();
+                if (isApprovedCloudUser) void refreshCoreCloudReviewers();
+                const changedId = (payload?.new as { id?: string } | null)?.id;
+                if (changedId === userId) applySelfPayload(payload);
+              }
+            )
+            .subscribe()
+        : null;
 
-    if (!isApprovedCloudUser) {
-      const channel = client
-        .channel(`ttkt_profiles_self_${userId}`)
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'ttkt_profiles', filter: `id=eq.${userId}` },
-          () => {
-            void reloadCurrentUser();
-          }
-        )
-        .subscribe();
-      return () => {
-        void client.removeChannel(channel);
-      };
-    }
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadCurrentUser();
+        if (isApprovedCloudUser) void refreshFromCloud();
+      }
+    };
+    window.addEventListener('focus', handleWake);
+    document.addEventListener('visibilitychange', handleWake);
+
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void reloadCurrentUser();
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('focus', handleWake);
+      document.removeEventListener('visibilitychange', handleWake);
+      window.clearInterval(pollTimer);
+      void client.removeChannel(selfChannel);
+      if (extraChannel) void client.removeChannel(extraChannel);
+    };
   }, [
     canReviewCloudProfiles,
     isApprovedCloudUser,
+    notify,
     refreshCoreCloudReviewers,
+    refreshFromCloud,
     refreshPendingProfiles,
     reloadCurrentUser,
     userId,

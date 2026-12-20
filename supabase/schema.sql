@@ -187,6 +187,22 @@ begin
 end;
 $$;
 
+alter table public.ttkt_profiles replica identity full;
+
+create or replace function public.is_ttkt_leader_only()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.ttkt_profiles
+    where id = auth.uid()
+      and (is_owner = true or (approval_status = 'approved' and role = 'Leader'))
+  );
+$$;
+
 create or replace function public.review_member_registration(
   p_user_id uuid,
   p_status text,
@@ -201,6 +217,8 @@ as $$
 declare
   v_target_is_owner boolean;
   v_caller_is_owner boolean;
+  v_caller_is_leader boolean;
+  v_final_role text;
 begin
   if not public.is_ttkt_leader() then
     raise exception 'Only Leader/Vice-Leader/Owner can review registrations';
@@ -227,14 +245,21 @@ begin
   end if;
 
   v_caller_is_owner := public.is_ttkt_owner();
-  if p_role = 'Leader' and not v_caller_is_owner then
-    raise exception 'Only Owner can assign Leader role';
+  v_caller_is_leader := public.is_ttkt_leader_only();
+
+  if v_caller_is_leader then
+    if p_role = 'Leader' and not v_caller_is_owner then
+      raise exception 'Only Owner can assign Leader role';
+    end if;
+    v_final_role := p_role;
+  else
+    v_final_role := 'Member';
   end if;
 
   update public.ttkt_profiles
   set
     approval_status = p_status,
-    role = case when p_status = 'approved' then p_role else role end,
+    role = case when p_status = 'approved' then v_final_role else role end,
     reviewed_by = auth.uid(),
     reviewed_at = now(),
     rejection_reason = case when p_status = 'rejected' then nullif(trim(p_reason), '') else null end,
@@ -258,8 +283,8 @@ declare
   v_target_is_owner boolean;
   v_target_role text;
 begin
-  if not public.is_ttkt_leader() then
-    raise exception 'Only Leader/Vice-Leader/Owner can sync member roles';
+  if not public.is_ttkt_leader_only() then
+    raise exception 'Only Leader/Owner can change member roles';
   end if;
 
   if p_email is null or trim(p_email) = '' then
@@ -303,6 +328,7 @@ revoke execute on function public.handle_new_ttkt_user() from public, anon, auth
 revoke execute on function public.is_ttkt_owner() from public, anon;
 revoke execute on function public.is_ttkt_approved() from public, anon;
 revoke execute on function public.is_ttkt_leader() from public, anon;
+revoke execute on function public.is_ttkt_leader_only() from public, anon;
 revoke execute on function public.is_ttkt_contributor() from public, anon;
 revoke execute on function public.list_joinable_programs() from public, anon;
 revoke execute on function public.submit_join_request(text, text, jsonb) from public, anon;
@@ -312,6 +338,7 @@ revoke execute on function public.sync_member_role_by_email(text, text) from pub
 grant execute on function public.is_ttkt_owner() to authenticated;
 grant execute on function public.is_ttkt_approved() to authenticated;
 grant execute on function public.is_ttkt_leader() to authenticated;
+grant execute on function public.is_ttkt_leader_only() to authenticated;
 grant execute on function public.is_ttkt_contributor() to authenticated;
 grant execute on function public.list_joinable_programs() to authenticated;
 grant execute on function public.submit_join_request(text, text, jsonb) to authenticated;

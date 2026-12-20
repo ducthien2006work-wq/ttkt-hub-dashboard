@@ -184,10 +184,17 @@ export const MembersPage: React.FC = () => {
   const saveMember = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMember.fullName.trim()) return;
+    const prevMember = editingMember.id
+      ? members.find((m) => m.id === editingMember.id)
+      : undefined;
+    const resolvedRole: MemberRole = perms.canAssignRoles
+      ? editingMember.role
+      : prevMember?.role || 'Member';
     const saved: Member = {
       ...editingMember,
       id: editingMember.id || uid('m'),
       fullName: editingMember.fullName.trim(),
+      role: resolvedRole,
     };
     updateActiveProgram((prev) => {
       const exists = prev.members.some((m) => m.id === saved.id);
@@ -201,8 +208,8 @@ export const MembersPage: React.FC = () => {
     notify(editingMember.id ? 'Đã cập nhật thông tin thành viên.' : 'Đã thêm thành viên mới.');
     setMemberModalOpen(false);
 
-    // Sync updated member role back to Supabase ttkt_profiles so permissions update live
-    if (user?.mode === 'supabase' && perms.canManageMembers && saved.email.trim()) {
+    // Sync updated member role back to Supabase ttkt_profiles (Leader/Owner only)
+    if (user?.mode === 'supabase' && perms.canAssignRoles && saved.email.trim()) {
       const client = getSupabaseClient();
       if (client) {
         void client
@@ -727,10 +734,13 @@ export const MembersPage: React.FC = () => {
                         </select>
                       </div>
                       <div>
-                        <label className={labelCls}>Cấp vai trò</label>
+                        <label className={labelCls}>
+                          Cấp vai trò {!perms.canAssignRoles && '(Chỉ Leader)'}
+                        </label>
                         <select
-                          className={inputCls}
-                          value={chosenRole}
+                          disabled={!perms.canAssignRoles}
+                          className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
+                          value={perms.canAssignRoles ? chosenRole : 'Member'}
                           onChange={(e) =>
                             setReviewRoleMap((prev) => ({
                               ...prev,
@@ -903,9 +913,12 @@ export const MembersPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>Vai trò</label>
+              <label className={labelCls}>
+                Vai trò {!perms.canAssignRoles && '— Chỉ Leader'}
+              </label>
               <select
-                className={inputCls}
+                disabled={!perms.canAssignRoles}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editingMember.role}
                 onChange={(e) =>
                   setEditingMember({ ...editingMember, role: e.target.value as MemberRole })
