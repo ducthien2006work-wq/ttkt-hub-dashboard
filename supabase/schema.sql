@@ -243,6 +243,62 @@ begin
 end;
 $$;
 
+create or replace function public.sync_member_role_by_email(
+  p_email text,
+  p_role text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_mapped_role text;
+  v_target_id uuid;
+  v_target_is_owner boolean;
+  v_target_role text;
+begin
+  if not public.is_ttkt_leader() then
+    raise exception 'Only Leader/Vice-Leader/Owner can sync member roles';
+  end if;
+
+  if p_email is null or trim(p_email) = '' then
+    return false;
+  end if;
+
+  v_mapped_role := case when p_role = 'Support' then 'Viewer' else p_role end;
+  if v_mapped_role not in ('Leader', 'Vice-Leader', 'Member', 'Viewer') then
+    raise exception 'Invalid role';
+  end if;
+
+  select id, is_owner, role
+    into v_target_id, v_target_is_owner, v_target_role
+  from public.ttkt_profiles
+  where lower(email) = lower(trim(p_email))
+  limit 1;
+
+  if v_target_id is null then
+    return false;
+  end if;
+
+  if v_target_is_owner = true then
+    return false;
+  end if;
+
+  if (v_mapped_role = 'Leader' or v_target_role = 'Leader') and not public.is_ttkt_owner() then
+    raise exception 'Only Owner can assign or change Leader role';
+  end if;
+
+  update public.ttkt_profiles
+  set
+    role = v_mapped_role,
+    updated_at = now()
+  where id = v_target_id;
+
+  return true;
+end;
+$$;
+
 revoke execute on function public.handle_new_ttkt_user() from public, anon, authenticated;
 revoke execute on function public.is_ttkt_owner() from public, anon;
 revoke execute on function public.is_ttkt_approved() from public, anon;
@@ -251,6 +307,7 @@ revoke execute on function public.is_ttkt_contributor() from public, anon;
 revoke execute on function public.list_joinable_programs() from public, anon;
 revoke execute on function public.submit_join_request(text, text, jsonb) from public, anon;
 revoke execute on function public.review_member_registration(uuid, text, text, text) from public, anon;
+revoke execute on function public.sync_member_role_by_email(text, text) from public, anon;
 
 grant execute on function public.is_ttkt_owner() to authenticated;
 grant execute on function public.is_ttkt_approved() to authenticated;
@@ -259,6 +316,7 @@ grant execute on function public.is_ttkt_contributor() to authenticated;
 grant execute on function public.list_joinable_programs() to authenticated;
 grant execute on function public.submit_join_request(text, text, jsonb) to authenticated;
 grant execute on function public.review_member_registration(uuid, text, text, text) to authenticated;
+grant execute on function public.sync_member_role_by_email(text, text) to authenticated;
 
 -- Backfill email & owner status
 update public.ttkt_profiles p

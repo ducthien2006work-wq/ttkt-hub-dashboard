@@ -461,21 +461,31 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return unsub;
   }, [isApprovedCloudUser, refreshCoreCloudReviewers, refreshFromCloud]);
 
-  // Subscribe to ttkt_profiles realtime updates (pending user unlock + Leader approval queue)
+  // Subscribe to ttkt_profiles realtime updates (pending user unlock + live role reload + Leader approval queue)
+  const userId = user?.id;
+  const userMode = user?.mode;
   useEffect(() => {
     const client = getSupabaseClient();
-    if (!client || !user || user.mode !== 'supabase') return;
+    if (!client || !userId || userMode !== 'supabase') return;
+
+    const handleSelfChange = (payload: { new?: unknown }) => {
+      const changedId = (payload?.new as { id?: string } | null)?.id;
+      if (!changedId || changedId === userId) {
+        void reloadCurrentUser();
+      }
+    };
 
     if (canReviewCloudProfiles) {
       void refreshPendingProfiles();
       const channel = client
-        .channel(`ttkt_profiles_leader_${user.id}`)
+        .channel(`ttkt_profiles_leader_${userId}`)
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'ttkt_profiles' },
-          () => {
+          (payload) => {
             void refreshPendingProfiles();
             void refreshCoreCloudReviewers();
+            handleSelfChange(payload);
           }
         )
         .subscribe();
@@ -486,12 +496,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (isApprovedCloudUser) {
       const channel = client
-        .channel(`ttkt_profiles_reviewers_${user.id}`)
+        .channel(`ttkt_profiles_reviewers_${userId}`)
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'ttkt_profiles' },
-          () => {
+          (payload) => {
             void refreshCoreCloudReviewers();
+            handleSelfChange(payload);
           }
         )
         .subscribe();
@@ -502,10 +513,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (!isApprovedCloudUser) {
       const channel = client
-        .channel(`ttkt_profiles_self_${user.id}`)
+        .channel(`ttkt_profiles_self_${userId}`)
         .on(
           'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'ttkt_profiles', filter: `id=eq.${user.id}` },
+          { event: 'UPDATE', schema: 'public', table: 'ttkt_profiles', filter: `id=eq.${userId}` },
           () => {
             void reloadCurrentUser();
           }
@@ -521,7 +532,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     refreshCoreCloudReviewers,
     refreshPendingProfiles,
     reloadCurrentUser,
-    user,
+    userId,
+    userMode,
   ]);
 
   const scheduleCloudSave = useCallback(

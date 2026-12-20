@@ -29,6 +29,7 @@ import {
 } from '../../types/dashboard';
 import { getInitials, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
+import { getSupabaseClient } from '../../lib/supabase';
 import { exportMembersCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
 import {
@@ -199,6 +200,23 @@ export const MembersPage: React.FC = () => {
     });
     notify(editingMember.id ? 'Đã cập nhật thông tin thành viên.' : 'Đã thêm thành viên mới.');
     setMemberModalOpen(false);
+
+    // Sync updated member role back to Supabase ttkt_profiles so permissions update live
+    if (user?.mode === 'supabase' && perms.canManageMembers && saved.email.trim()) {
+      const client = getSupabaseClient();
+      if (client) {
+        void client
+          .rpc('sync_member_role_by_email', {
+            p_email: saved.email.trim(),
+            p_role: saved.role,
+          })
+          .then(({ error }) => {
+            if (error) {
+              notify(`Chưa đồng bộ được quyền Cloud: ${error.message}`, 'error');
+            }
+          });
+      }
+    }
   };
 
   const deleteMember = (id: string) => {
