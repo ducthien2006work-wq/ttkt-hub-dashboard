@@ -369,8 +369,7 @@ export const TasksPage: React.FC = () => {
     <div>
       <SectionHeader
         title="Task Tracking"
-        badge={`${tasks.filter((t) => t.status === 'Done').length}/${tasks.length} hoàn thành`}
-        subtitle="Theo dõi công việc chi tiết với trạng thái, SLA feedback và cảnh báo Time to Deadline."
+        badge={`${tasks.filter((t) => t.status === 'Done').length}/${tasks.length} Done`}
         actions={
           <>
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
@@ -466,7 +465,7 @@ export const TasksPage: React.FC = () => {
             onChange={(e) => setOnlyLate(e.target.checked)}
             className="h-4 w-4 accent-rose-600"
           />
-          Chỉ hiển thị task trễ hạn
+          Chỉ task trễ hạn
         </label>
         <span>Hiển thị {filtered.length} / {tasks.length} task</span>
       </div>
@@ -914,13 +913,13 @@ export const TasksPage: React.FC = () => {
           </div>
 
           <div>
-            <label className={labelCls}>Người duyệt / Lead-Vice In-Charge (nhận mail khi nộp bài)</label>
+            <label className={labelCls}>Người duyệt</label>
             <select
               className={inputCls}
               value={editing.reviewer || ''}
               onChange={(e) => setEditing({ ...editing, reviewer: e.target.value })}
             >
-              <option value="">-- Gửi tất cả Leader / Vice-Leader --</option>
+              <option value="">Tất cả Lead / Vice</option>
               {coreReviewers.map((r) => (
                 <option key={r.id} value={r.fullName}>
                   {r.fullName} ({r.role}{r.email ? ` · ${r.email}` : ''})
@@ -931,7 +930,7 @@ export const TasksPage: React.FC = () => {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Link Ref (Tham khảo)</label>
+              <label className={labelCls}>Link Ref</label>
               <input
                 className={inputCls}
                 placeholder="https://..."
@@ -940,7 +939,7 @@ export const TasksPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>Link Output (Sản phẩm nộp)</label>
+              <label className={labelCls}>Link Output</label>
               <input
                 className={inputCls}
                 placeholder="https://..."
@@ -955,7 +954,7 @@ export const TasksPage: React.FC = () => {
               Hủy
             </button>
             <button type="submit" className={primaryBtnCls}>
-              Lưu Task
+              Lưu
             </button>
           </div>
         </form>

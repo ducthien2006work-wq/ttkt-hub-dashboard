@@ -184,8 +184,7 @@ export const SeedingPage: React.FC = () => {
   return (
     <div>
       <SectionHeader
-        title="Seeding & KPI Tracker"
-        subtitle="Theo dõi KPI Follow Fanpage / TikTok theo đợt và hiệu quả Like/Comment/Share từng bài đăng."
+        title="Seeding & KPI"
         actions={
           subTab === 'phases' ? (
             perms.isCore ? (
@@ -195,7 +194,7 @@ export const SeedingPage: React.FC = () => {
                 className={primaryBtnCls}
               >
                 <Plus className="h-4 w-4" />
-                Thêm đợt Seeding
+                Thêm đợt
               </button>
             ) : null
           ) : perms.canContribute ? (
@@ -221,7 +220,7 @@ export const SeedingPage: React.FC = () => {
               className={primaryBtnCls}
             >
               <Plus className="h-4 w-4" />
-              Thêm báo cáo bài
+              Thêm bài
             </button>
           ) : null
         }
@@ -287,7 +286,7 @@ export const SeedingPage: React.FC = () => {
                   className={secondaryBtnCls}
                 >
                   <Plus className="h-4 w-4" />
-                  Thêm ban vào đợt
+                  Thêm ban
                 </button>
               )}
             </div>
@@ -304,7 +303,7 @@ export const SeedingPage: React.FC = () => {
               <StatCard
                 label="Định mức / người"
                 value={`${activePhase.fanpagePerMember} FB · ${activePhase.tiktokPerMember} TT`}
-                hint="Follow mới cần đạt mỗi thành viên"
+                hint="Định mức mỗi thành viên"
                 icon={<Radio className="h-5 w-5" />}
                 tone="brand"
               />

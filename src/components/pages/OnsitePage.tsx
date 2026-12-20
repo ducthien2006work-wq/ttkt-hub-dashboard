@@ -151,8 +151,7 @@ export const OnsitePage: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Onsite Ops & Live Update"
-        subtitle="Sơ đồ phân bổ vị trí/thiết bị, kịch bản Run-of-Show và lịch đăng bài trực tiếp ngày sự kiện."
+        title="Onsite & Live Update"
         actions={
           subTab === 'alloc' ? (
             perms.isCore ? (
@@ -200,7 +199,7 @@ export const OnsitePage: React.FC = () => {
                 }}
                 className={primaryBtnCls}
               >
-                <Plus className="h-4 w-4" /> Thêm đầu mục
+                <Plus className="h-4 w-4" /> Thêm mốc
               </button>
             ) : null
           ) : perms.canContribute ? (
@@ -221,7 +220,7 @@ export const OnsitePage: React.FC = () => {
               }}
               className={primaryBtnCls}
             >
-              <Plus className="h-4 w-4" /> Thêm mốc Live
+              <Plus className="h-4 w-4" /> Thêm Live
             </button>
           ) : null
         }
@@ -229,7 +228,7 @@ export const OnsitePage: React.FC = () => {
 
       <div className="inline-flex flex-wrap rounded-xl bg-slate-200/70 p-1">
         {[
-          { key: 'alloc', label: `Phân bổ & Thiết bị (${onsiteAllocations.length})` },
+          { key: 'alloc', label: `Phân bổ (${onsiteAllocations.length})` },
           { key: 'ros', label: `Run-of-Show (${rosDoneCount}/${runOfShow.length})` },
           { key: 'live', label: `Live Update (${liveUpdates.length})` },
         ].map((t) => (

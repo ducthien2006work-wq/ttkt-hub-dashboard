@@ -123,12 +123,11 @@ export const GuidelinesPage: React.FC = () => {
       <SectionHeader
         title="Quy chế & Brand Guidelines"
         badge={config.code}
-        subtitle="Nội dung tự động điền mã, tên chương trình và hashtag theo cài đặt hiện tại."
         actions={
           perms.canEditGuidelines ? (
             <button type="button" onClick={openAdd} className={primaryBtnCls}>
               <Plus className="h-4 w-4" />
-              Thêm quy định
+              Thêm
             </button>
           ) : (
             <Badge tone="slate">Chỉ xem</Badge>
@@ -171,8 +170,7 @@ export const GuidelinesPage: React.FC = () => {
       {tab === 'design' && (
         <div className="mb-5 grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-900">Bảng màu chủ đạo ({config.code})</h3>
-            <p className="mt-0.5 text-xs text-slate-500">Đồng bộ trực tiếp với Cài đặt chương trình.</p>
+            <h3 className="text-sm font-bold text-slate-900">Bảng màu ({config.code})</h3>
             <div className="mt-4 flex flex-wrap gap-3">
               {[
                 { label: 'Màu chính', hex: config.primaryColor },
@@ -195,10 +193,7 @@ export const GuidelinesPage: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-5">
-            <h3 className="text-sm font-bold text-rose-800">Cặp màu mặc định cần tránh</h3>
-            <p className="mt-0.5 text-xs text-rose-700/80">
-              Theo quy chuẩn nội bộ TTKT (có thể chỉnh sửa tùy concept từng sự kiện).
-            </p>
+            <h3 className="text-sm font-bold text-rose-800">Cặp màu cần tránh</h3>
             <div className="mt-4 flex flex-wrap gap-2.5">
               {[
                 { label: 'Trắng – Đen', c1: '#FFFFFF', c2: '#0F172A' },
@@ -310,8 +305,8 @@ export const GuidelinesPage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing.id ? 'Chỉnh sửa quy định' : 'Thêm quy định / guideline mới'}
-        subtitle="Mẹo: có thể dùng {{CODE}}, {{EVENT_NAME}}, {{ORG_NAME}}, {{HASHTAG}}, {{TAGLINE}} để tự động điền theo chương trình."
+        title={editing.id ? 'Sửa quy định' : 'Thêm quy định'}
+        subtitle="Biến: {{CODE}} {{EVENT_NAME}} {{HASHTAG}}"
       >
         <form onSubmit={saveRule} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -396,7 +391,7 @@ export const GuidelinesPage: React.FC = () => {
               Hủy
             </button>
             <button type="submit" className={primaryBtnCls}>
-              Lưu quy định
+              Lưu
             </button>
           </div>
         </form>

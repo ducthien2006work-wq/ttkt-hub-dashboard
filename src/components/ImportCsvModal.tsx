@@ -24,19 +24,10 @@ interface ImportCsvModalProps {
   onConfirmContent?: (items: ContentPost[]) => void;
 }
 
-const KIND_META: Record<ImportKind, { title: string; subtitle: string }> = {
-  members: {
-    title: 'Nhập danh sách thành viên từ CSV / Google Sheets',
-    subtitle: 'Tải file .csv từ Google Sheets hoặc copy-paste thẳng vùng bảng vào ô bên dưới.',
-  },
-  tasks: {
-    title: 'Nhập Task hàng loạt từ CSV / Google Sheets',
-    subtitle: 'Tự nhận diện cột Section, Priority, Task Name, P.I.C, Deadline Final, Status.',
-  },
-  content: {
-    title: 'Nhập Content Calendar từ CSV / Google Sheets',
-    subtitle: 'Tự nhận diện tiêu đề, ngày On-Air, kênh, team đặt và tự tính hạn TT (−7d) / KT (−5d).',
-  },
+const KIND_META: Record<ImportKind, { title: string }> = {
+  members: { title: 'Nhập thành viên (CSV / Sheets)' },
+  tasks: { title: 'Nhập Task (CSV / Sheets)' },
+  content: { title: 'Nhập Content (CSV / Sheets)' },
 };
 
 export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
@@ -137,7 +128,6 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
       open={open}
       onClose={onClose}
       title={KIND_META[kind].title}
-      subtitle={KIND_META[kind].subtitle}
       size="xl"
     >
       <div className="space-y-4">
@@ -149,10 +139,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-slate-800">
-                {fileName || 'Chọn file .csv từ máy tính (hoặc dán ở ô dưới)'}
-              </p>
-              <p className="text-xs text-slate-500">
-                Trong Google Sheets: <strong>Tệp → Tải xuống → Giá trị phân tách bằng dấu phẩy (.csv)</strong>
+                {fileName || 'Chọn file .csv'}
               </p>
             </div>
           </div>
@@ -162,14 +149,14 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
               onClick={() => downloadSampleCsv(kind)}
               className={secondaryBtnCls}
             >
-              <Download className="h-3.5 w-3.5" /> Tải CSV mẫu
+              <Download className="h-3.5 w-3.5" /> CSV mẫu
             </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               className={primaryBtnCls}
             >
-              <Upload className="h-3.5 w-3.5" /> Chọn file .csv
+              <Upload className="h-3.5 w-3.5" /> Chọn file
             </button>
             <input
               ref={fileRef}
@@ -184,7 +171,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
         {/* Paste area */}
         <div>
           <label className="mb-1.5 block text-xs font-bold text-slate-600">
-            Hoặc copy-paste trực tiếp dữ liệu từ Google Sheets / Excel (hỗ trợ cả dấu phẩy CSV & Tab TSV):
+            Hoặc dán dữ liệu CSV / TSV
           </label>
           <textarea
             rows={5}
@@ -212,7 +199,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="emerald">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Sẵn sàng nhập {parsed.count} dòng hợp lệ
+                    Sẵn sàng nhập {parsed.count} dòng
                   </Badge>
                   {parsed.detectedColumns.length > 0 && (
                     <span className="text-xs text-slate-500">
@@ -252,7 +239,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Chưa nhận diện được dòng dữ liệu hợp lệ. Hãy kiểm tra dòng tiêu đề đầu tiên (vd: <strong>Họ và tên</strong>, <strong>Tên Task</strong>, hoặc <strong>Bài đăng dự kiến</strong>) hoặc bấm <strong>Tải CSV mẫu</strong>.
+                  Chưa nhận diện được dòng hợp lệ. Kiểm tra tiêu đề cột hoặc tải <strong>CSV mẫu</strong>.
                 </span>
               </div>
             )}
@@ -278,7 +265,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
             onClick={handleConfirm}
           >
             <Upload className="h-4 w-4" />
-            Xác nhận nhập {parsed.count > 0 ? `${parsed.count} dòng` : ''}
+            Nhập {parsed.count > 0 ? `${parsed.count} dòng` : ''}
           </button>
         </div>
       </div>

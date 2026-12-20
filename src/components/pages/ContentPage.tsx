@@ -253,16 +253,15 @@ export const ContentPage: React.FC = () => {
   return (
     <div>
       <SectionHeader
-        title="Content Tracking & Lịch đăng"
+        title="Content Tracking"
         badge={`${contentPosts.filter((p) => p.isOnAir && !p.isCanceled).length}/${contentPosts.filter((p) => !p.isCanceled).length} On-Air`}
-        subtitle="Luồng song song Truyền thông (Caption −7 ngày) & Kỹ thuật (Ấn phẩm −5 ngày) kèm cổng trình duyệt."
         actions={
           <>
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
               {[
-                { key: 'table', label: 'Master Table', icon: Table2 },
-                { key: 'calendar', label: 'Lịch tháng', icon: CalendarDays },
-                { key: 'approval', label: 'Cổng duyệt', icon: ShieldCheck },
+                { key: 'table', label: 'Bảng', icon: Table2 },
+                { key: 'calendar', label: 'Lịch', icon: CalendarDays },
+                { key: 'approval', label: 'Duyệt', icon: ShieldCheck },
               ].map((t) => {
                 const Icon = t.icon;
                 return (
@@ -698,9 +697,6 @@ export const ContentPage: React.FC = () => {
               </div>
             </div>
           </div>
-          <p className="text-xs text-slate-500">
-            <strong>Nhắc lịch vận hành:</strong> Check bài tháng sau từ ngày 15 của tháng này. Hạn mặc định: Caption −7 ngày, Ấn phẩm −5 ngày trước giờ On-Air.
-          </p>
         </div>
       )}
 
@@ -955,7 +951,7 @@ export const ContentPage: React.FC = () => {
               Hủy
             </button>
             <button type="submit" className={primaryBtnCls}>
-              Lưu bài đăng
+              Lưu
             </button>
           </div>
         </form>

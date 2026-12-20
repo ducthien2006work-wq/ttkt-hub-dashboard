@@ -241,8 +241,7 @@ export const MembersPage: React.FC = () => {
     <div>
       <SectionHeader
         title="Nhân sự & Follow chéo"
-        badge={`${members.length} thành viên`}
-        subtitle="Danh bạ thành viên TTKT và phân công nhân sự phụ trách phối hợp các ban khác."
+        badge={`${members.length} TV`}
         actions={
           subTab === 'members' ? (
             <>
@@ -259,7 +258,7 @@ export const MembersPage: React.FC = () => {
                   onClick={() => openMyBackupModal()}
                   className={secondaryBtnCls}
                 >
-                  <ShieldPlus className="h-4 w-4 brand-text" /> Liên lạc dự phòng của tôi
+                  <ShieldPlus className="h-4 w-4 brand-text" /> Liên lạc dự phòng
                 </button>
               )}
               {perms.canManageMembers && (
@@ -273,7 +272,7 @@ export const MembersPage: React.FC = () => {
                   </button>
                   <button type="button" onClick={openAddMember} className={primaryBtnCls}>
                     <Plus className="h-4 w-4" />
-                    Thêm thành viên
+                    Thêm
                   </button>
                 </>
               )}
@@ -281,7 +280,7 @@ export const MembersPage: React.FC = () => {
           ) : perms.canManageMembers ? (
             <button type="button" onClick={openAddCross} className={primaryBtnCls}>
               <Plus className="h-4 w-4" />
-              Thêm ban phối hợp
+              Thêm ban
             </button>
           ) : null
         }
@@ -746,21 +745,21 @@ export const MembersPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className={labelCls}>Kỹ năng / Thế mạnh (phân cách bằng dấu phẩy)</label>
+            <label className={labelCls}>Kỹ năng</label>
             <input
               className={inputCls}
-              placeholder="VD: Design Key Visual, LED, Quay phim, Copywriting"
+              placeholder="Design, LED, Quay phim..."
               value={skillsInput}
               onChange={(e) => setSkillsInput(e.target.value)}
             />
           </div>
           <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
             <p className="text-xs font-extrabold uppercase text-amber-800">
-              Liên lạc dự phòng (Dùng khi trễ hạn / cần báo gấp)
+              Liên lạc dự phòng
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className={labelCls}>Tên / Mối quan hệ (Zalo phụ, Bạn cùng phòng...)</label>
+                <label className={labelCls}>Tên / Quan hệ</label>
                 <input
                   className={inputCls}
                   value={editingMember.backupContactName || ''}
@@ -770,10 +769,10 @@ export const MembersPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelCls}>Kênh liên hệ dự phòng</label>
+                <label className={labelCls}>Kênh phụ</label>
                 <input
                   className={inputCls}
-                  placeholder="VD: Zalo / Telegram / SĐT phụ"
+                  placeholder="Zalo / Telegram"
                   value={editingMember.backupChannel || ''}
                   onChange={(e) =>
                     setEditingMember({ ...editingMember, backupChannel: e.target.value })
@@ -781,7 +780,7 @@ export const MembersPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelCls}>SĐT dự phòng</label>
+                <label className={labelCls}>SĐT phụ</label>
                 <input
                   className={inputCls}
                   value={editingMember.backupPhone || ''}
@@ -791,7 +790,7 @@ export const MembersPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className={labelCls}>Email dự phòng (tự CC khi trễ hạn)</label>
+                <label className={labelCls}>Email phụ</label>
                 <input
                   type="email"
                   className={inputCls}
@@ -803,10 +802,9 @@ export const MembersPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <label className={labelCls}>Ghi chú liên lạc</label>
+              <label className={labelCls}>Ghi chú</label>
               <input
                 className={inputCls}
-                placeholder="VD: Hay bận học sáng T3/T5, gọi thẳng nếu gấp..."
                 value={editingMember.backupNote || ''}
                 onChange={(e) =>
                   setEditingMember({ ...editingMember, backupNote: e.target.value })
@@ -922,12 +920,11 @@ export const MembersPage: React.FC = () => {
       <Modal
         open={backupModalOpen}
         onClose={() => setBackupModalOpen(false)}
-        title="Cập nhật liên lạc dự phòng"
-        subtitle="Member có thể tự bổ sung SĐT, email hoặc kênh liên hệ phụ để Lead/Vice báo khi có việc gấp hoặc sắp trễ hạn."
+        title="Liên lạc dự phòng"
       >
         <form onSubmit={saveMyBackup} className="space-y-4">
           <div>
-            <label className={labelCls}>Chọn hồ sơ thành viên *</label>
+            <label className={labelCls}>Thành viên *</label>
             <select
               className={inputCls}
               value={backupMemberId}
@@ -942,10 +939,10 @@ export const MembersPage: React.FC = () => {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Tên liên lạc / Mối quan hệ</label>
+              <label className={labelCls}>Tên / Quan hệ</label>
               <input
                 className={inputCls}
-                placeholder="VD: Zalo phụ, Bạn cùng phòng"
+                placeholder="Zalo phụ"
                 value={backupForm.backupContactName}
                 onChange={(e) =>
                   setBackupForm({ ...backupForm, backupContactName: e.target.value })
@@ -953,10 +950,10 @@ export const MembersPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>Kênh dự phòng</label>
+              <label className={labelCls}>Kênh phụ</label>
               <input
                 className={inputCls}
-                placeholder="VD: Telegram / Zalo / SMS"
+                placeholder="Zalo / Telegram"
                 value={backupForm.backupChannel}
                 onChange={(e) =>
                   setBackupForm({ ...backupForm, backupChannel: e.target.value })
@@ -964,7 +961,7 @@ export const MembersPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>SĐT dự phòng</label>
+              <label className={labelCls}>SĐT phụ</label>
               <input
                 className={inputCls}
                 placeholder="09xx xxx xxx"
@@ -975,7 +972,7 @@ export const MembersPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>Email dự phòng (tự CC khi trễ hạn)</label>
+              <label className={labelCls}>Email phụ</label>
               <input
                 type="email"
                 className={inputCls}
@@ -988,10 +985,9 @@ export const MembersPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className={labelCls}>Ghi chú khung giờ liên hệ</label>
+            <label className={labelCls}>Ghi chú</label>
             <input
               className={inputCls}
-              placeholder="VD: Gọi trực tiếp nếu nhắn 1 tiếng chưa rep..."
               value={backupForm.backupNote}
               onChange={(e) => setBackupForm({ ...backupForm, backupNote: e.target.value })}
             />
@@ -1005,7 +1001,7 @@ export const MembersPage: React.FC = () => {
               Hủy
             </button>
             <button type="submit" className={primaryBtnCls}>
-              Lưu liên lạc dự phòng
+              Lưu
             </button>
           </div>
         </form>

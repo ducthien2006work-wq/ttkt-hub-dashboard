@@ -97,14 +97,14 @@ export async function dispatchNotificationEmail(
   if (!to || !to.includes('@')) {
     return {
       emailStatus: 'skipped',
-      emailNote: 'Người nhận chưa có email hợp lệ',
+      emailNote: 'Chưa có email',
     };
   }
 
   if (!settings.autoEmailEnabled || settings.emailProvider === 'mailto_only') {
     return {
       emailStatus: 'queued_local',
-      emailNote: 'Sẵn sàng gửi qua nút Mở Mail (chưa bật gửi tự động)',
+      emailNote: 'Chưa bật gửi tự động',
     };
   }
 
@@ -127,7 +127,7 @@ export async function dispatchNotificationEmail(
       if (!res.ok) {
         return {
           emailStatus: 'queued_local',
-          emailNote: 'Chạy Local (chưa có Vercel API) — dùng nút Mở Mail',
+          emailNote: 'Chạy Local',
         };
       }
       const data = (await res.json().catch(() => ({}))) as {
@@ -136,19 +136,19 @@ export async function dispatchNotificationEmail(
         error?: string;
       };
       if (data.ok) {
-        return { emailStatus: 'sent', emailNote: `Đã gửi tự động tới ${to}` };
+        return { emailStatus: 'sent', emailNote: `Đã gửi: ${to}` };
       }
       if (data.fallback) {
         return {
           emailStatus: 'queued_local',
-          emailNote: data.error || 'Chưa cấu hình RESEND_API_KEY — dùng nút Mở Mail',
+          emailNote: data.error || 'Chưa gắn RESEND_API_KEY',
         };
       }
-      return { emailStatus: 'failed', emailNote: data.error || 'Không gửi được email qua Resend' };
+      return { emailStatus: 'failed', emailNote: data.error || 'Lỗi Resend' };
     } catch {
       return {
         emailStatus: 'queued_local',
-        emailNote: 'Không gọi được /api/send-email — dùng nút Mở Mail',
+        emailNote: 'Dùng nút Mở Mail',
       };
     }
   }
@@ -157,7 +157,7 @@ export async function dispatchNotificationEmail(
   if (!settings.webhookUrl.trim()) {
     return {
       emailStatus: 'queued_local',
-      emailNote: 'Chưa dán Webhook URL trong Cài đặt',
+      emailNote: 'Chưa gắn Webhook URL',
     };
   }
   try {

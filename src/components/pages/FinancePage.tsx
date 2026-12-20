@@ -121,8 +121,7 @@ export const FinancePage: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Quản lý Thực chi & Hoàn ứng"
-        subtitle="Ghi nhận hóa đơn, tự tính thành tiền và tổng hợp số tiền cần hoàn ứng theo từng người chi."
+        title="Thực chi & Hoàn ứng"
         actions={
           perms.canContribute ? (
             <button
@@ -145,7 +144,7 @@ export const FinancePage: React.FC = () => {
               }}
               className={primaryBtnCls}
             >
-              <Plus className="h-4 w-4" /> Thêm khoản chi
+              <Plus className="h-4 w-4" /> Thêm chi
             </button>
           ) : (
             <Badge tone="slate">Chỉ xem</Badge>
@@ -377,10 +376,7 @@ export const FinancePage: React.FC = () => {
 
         {/* Reimbursement Summary by Payer */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-base font-bold text-slate-900">Tổng hợp theo Người chi</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Tự động cộng dồn để chuyển khoản hoàn ứng nhanh.
-          </p>
+          <h2 className="text-base font-bold text-slate-900">Hoàn ứng theo người chi</h2>
           <div className="mt-4 space-y-3">
             {byPayer.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-400">Chưa có dữ liệu.</p>
@@ -533,7 +529,7 @@ export const FinancePage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={secondaryBtnCls} onClick={() => setModalOpen(false)}>Hủy</button>
-            <button type="submit" className={primaryBtnCls}>Lưu khoản chi</button>
+            <button type="submit" className={primaryBtnCls}>Lưu</button>
           </div>
         </form>
       </Modal>

@@ -180,7 +180,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
               className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-xs transition hover:bg-white/90 cursor-pointer"
             >
               <CheckSquare className="h-3.5 w-3.5" />
-              Mở Task Board
+              Task Board
             </button>
             <button
               type="button"
@@ -188,7 +188,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3.5 py-2 text-xs font-bold text-white backdrop-blur transition hover:bg-white/30 cursor-pointer"
             >
               <Megaphone className="h-3.5 w-3.5" />
-              Lịch Content
+              Content
             </button>
           </div>
         </div>
@@ -249,7 +249,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
               onClick={() => onNavigate('tasks')}
               className="inline-flex items-center gap-1 text-xs font-semibold brand-text hover:underline cursor-pointer"
             >
-              Xem tất cả <ArrowRight className="h-3.5 w-3.5" />
+              Xem thêm <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -379,7 +379,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
             className="brand-soft-bg brand-text brand-soft-border flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition hover:opacity-90 cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Xem trọn bộ Quy chế & Guideline
+            Quy chế & Guideline
           </button>
         </div>
       </div>
@@ -437,7 +437,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
               onClick={() => onNavigate('content')}
               className="text-xs font-semibold brand-text hover:underline cursor-pointer"
             >
-              Mở Content Tracking
+              Mở Content
             </button>
           </div>
           {stats.waitingApproval.length === 0 ? (

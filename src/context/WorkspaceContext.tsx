@@ -19,6 +19,7 @@ import {
 } from '../lib/storage';
 import { getSupabaseClient, getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { createDeadlineNotifications, dispatchNotificationEmail } from '../lib/notifications';
+import { isOwnerEmail, isSuperAdmin } from '../lib/admin';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
 interface ToastMessage {
@@ -46,8 +47,9 @@ interface WorkspaceContextValue {
   resetSampleProgram: () => void;
   exportProgramJson: () => void;
   importProgramJson: (rawJson: string) => { ok: boolean; message: string };
-  signInDemo: (name: string, role: AuthUser['role']) => void;
+  signInDemo: (name: string, role: AuthUser['role'], email?: string) => void;
   switchDemoRole: (role: AuthUser['role']) => void;
+  isAdmin: boolean;
   signInSupabase: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
   signUpSupabase: (email: string, password: string, name: string) => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
@@ -182,10 +184,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const meta = su.user_metadata as { full_name?: string; role?: AuthUser['role'] } | undefined;
       let resolvedRole: AuthUser['role'] = meta?.role || 'Member';
       let resolvedName = meta?.full_name || su.email?.split('@')[0] || 'Thành viên';
+      let resolvedIsOwner = isOwnerEmail(su.email);
       try {
         const { data: profile } = await client
           .from('ttkt_profiles')
-          .select('full_name, role')
+          .select('full_name, role, is_owner')
           .eq('id', su.id)
           .maybeSingle();
         if (profile) {
@@ -193,9 +196,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             resolvedRole = profile.role as AuthUser['role'];
           }
           if (profile.full_name) resolvedName = profile.full_name;
+          if (profile.is_owner === true) resolvedIsOwner = true;
         }
       } catch {
-        // Gracefully ignore if ttkt_profiles is not yet migrated
+        // Fallback if is_owner column not yet migrated
+        try {
+          const { data: profile } = await client
+            .from('ttkt_profiles')
+            .select('full_name, role')
+            .eq('id', su.id)
+            .maybeSingle();
+          if (profile) {
+            if (profile.role && ['Leader', 'Vice-Leader', 'Member', 'Viewer'].includes(profile.role)) {
+              resolvedRole = profile.role as AuthUser['role'];
+            }
+            if (profile.full_name) resolvedName = profile.full_name;
+          }
+        } catch {
+          // ignore
+        }
       }
       if (!mounted) return;
       setUser({
@@ -204,6 +223,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         name: resolvedName,
         role: resolvedRole,
         mode: 'supabase',
+        isOwner: resolvedIsOwner,
       });
     };
 
@@ -416,18 +436,27 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const signInDemo = useCallback(
-    (name: string, role: AuthUser['role']) => {
+    (name: string, role: AuthUser['role'], email?: string) => {
+      const cleanName = name.trim() || 'Thành viên TTKT';
+      const fallbackEmail = `${cleanName.toLowerCase().replace(/\s+/g, '.') || 'member'}@ttkt.local`;
+      const resolvedEmail = (email?.trim().toLowerCase() || fallbackEmail);
+      const owner = isOwnerEmail(resolvedEmail);
       const demoUser: AuthUser = {
         id: uid('local-user'),
-        email: `${name.trim().toLowerCase().replace(/\s+/g, '.') || 'member'}@ttkt.local`,
-        name: name.trim() || 'Thành viên TTKT',
-        role,
+        email: resolvedEmail,
+        name: cleanName,
+        role: owner ? 'Leader' : role,
         mode: 'local',
+        isOwner: owner,
       };
       setUser(demoUser);
       writeLocalUser(JSON.stringify(demoUser));
       setSyncStatus('local');
-      notify(`Xin chào ${demoUser.name}! Đang dùng chế độ Local Workspace.`);
+      notify(
+        owner
+          ? `Xin chào Chủ sở hữu ${demoUser.name}! Bạn có quyền truy cập Admin Console.`
+          : `Xin chào ${demoUser.name}! Đang dùng chế độ Local Workspace.`
+      );
     },
     [notify]
   );
@@ -692,6 +721,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     importProgramJson,
     signInDemo,
     switchDemoRole,
+    isAdmin: isSuperAdmin(user),
     signInSupabase,
     signUpSupabase,
     signOut,

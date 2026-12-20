@@ -81,5 +81,5 @@ export const PERMISSION_MATRIX: PermissionMatrixRow[] = [
   { capability: 'Đánh dấu Đã giải ngân thực chi', leader: true, viceLeader: true, member: false, viewer: false },
   { capability: 'Quản lý nhân sự, quy chế & xóa bản ghi', leader: true, viceLeader: true, member: false, viewer: false },
   { capability: 'Tạo chương trình mới, tùy biến màu & bật/tắt module', leader: true, viceLeader: true, member: false, viewer: false },
-  { capability: 'Xóa chương trình, cấu hình Supabase & phân quyền thành viên', leader: true, viceLeader: false, member: false, viewer: false },
+  { capability: 'Xóa chương trình, cấu hình Supabase & phân quyền thành viên (Riêng Owner tại /admin)', leader: true, viceLeader: false, member: false, viewer: false },
 ];

@@ -95,8 +95,7 @@ export const SchedulePage: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Lịch bận & Heatmap giờ họp"
-        subtitle="Click ô lịch trong chế độ Tick cá nhân để đánh dấu giờ bận — Heatmap tự tìm khung giờ rảnh nhất."
+        title="Lịch bận & Họp"
         actions={
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
             <button
@@ -106,7 +105,7 @@ export const SchedulePage: React.FC = () => {
                 mode === 'heatmap' ? 'brand-soft-bg brand-text' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              Heatmap Tìm giờ họp
+              Heatmap
             </button>
             {perms.canContribute && (
               <button
@@ -116,7 +115,7 @@ export const SchedulePage: React.FC = () => {
                   mode === 'edit' ? 'brand-soft-bg brand-text' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Tick lịch bận cá nhân
+                Tick lịch bận
               </button>
             )}
           </div>
@@ -131,7 +130,7 @@ export const SchedulePage: React.FC = () => {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 brand-text" />
-                  <h2 className="text-sm font-bold text-slate-900">Top khung giờ họp lý tưởng</h2>
+                  <h2 className="text-sm font-bold text-slate-900">Top khung giờ rảnh</h2>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -279,7 +278,7 @@ export const SchedulePage: React.FC = () => {
               onClick={clearMemberBusy}
               className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
             >
-              Xóa hết lịch bận người này
+              Xóa lịch bận
             </button>
           </div>
 

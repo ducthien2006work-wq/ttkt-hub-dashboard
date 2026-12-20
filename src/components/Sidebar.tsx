@@ -15,6 +15,7 @@ import {
   Radio,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Users,
   Wallet,
   X,
@@ -42,7 +43,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { key: 'onsite', label: 'Onsite & Live', icon: FolderKanban, group: 'Vận hành' },
   { key: 'finance', label: 'Thực chi', icon: Wallet, group: 'Vận hành' },
   { key: 'resources', label: 'Biên bản & Asset', icon: HardDrive, group: 'Vận hành' },
-  { key: 'settings', label: 'Cài đặt & Hosting', icon: Settings, group: 'Hệ thống' },
+  { key: 'settings', label: 'Cài đặt', icon: Settings, group: 'Hệ thống' },
 ];
 
 interface SidebarProps {
@@ -51,6 +52,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onOpenCreateProgram: () => void;
+  onOpenAdmin: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -59,9 +61,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   onOpenCreateProgram,
+  onOpenAdmin,
 }) => {
   const {
     user,
+    isAdmin,
     programs,
     activeProgram,
     setActiveProgramId,
@@ -115,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Program Switcher */}
       <div className="border-b border-slate-100 px-3.5 py-3">
         <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          Chương trình đang xem
+          Chương trình
         </label>
         <div className="relative">
           <select
@@ -141,7 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            Tạo chương trình mới
+            Chương trình mới
           </button>
         )}
       </div>
@@ -186,8 +190,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* Sync status + User Footer */}
+      {/* Sync status + Admin Console (Owner only) + User Footer */}
       <div className="border-t border-slate-100 p-3 space-y-2.5">
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenAdmin();
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 cursor-pointer"
+          >
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            Admin Console
+          </button>
+        )}
+
         <div
           className={cn(
             'flex items-center gap-2 rounded-xl px-3 py-1.5 text-[11px] font-semibold',
@@ -224,7 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {user.mode === 'local' && (
               <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2">
                 <span className="text-[10px] font-semibold text-slate-500 whitespace-nowrap">
-                  Test vai trò:
+                  Vai trò:
                 </span>
                 <select
                   aria-label="Chuyển vai trò trải nghiệm"

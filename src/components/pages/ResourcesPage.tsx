@@ -167,13 +167,12 @@ export const ResourcesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Biên bản họp & Asset Hub"
-        subtitle="Lưu trữ Meeting Minutes (chuyển nhanh Action Item thành Task) và mục lục Drive chuẩn của team."
+        title="Biên bản & Asset Hub"
         actions={
           subTab === 'minutes' ? (
             perms.canContribute ? (
               <button type="button" onClick={() => setMmOpen(true)} className={primaryBtnCls}>
-                <Plus className="h-4 w-4" /> Thêm biên bản họp
+                <Plus className="h-4 w-4" /> Thêm biên bản
               </button>
             ) : null
           ) : perms.isCore ? (
@@ -192,7 +191,7 @@ export const ResourcesPage: React.FC = () => {
               }}
               className={primaryBtnCls}
             >
-              <Plus className="h-4 w-4" /> Thêm liên kết Drive
+              <Plus className="h-4 w-4" /> Thêm link
             </button>
           ) : null
         }
@@ -311,7 +310,7 @@ export const ResourcesPage: React.FC = () => {
                             onClick={() => convertToTask(mm.id, ai.id, ai.text, ai.assignee)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] cursor-pointer"
                           >
-                            + Chuyển thành Task
+                            + Tạo Task
                           </button>
                         ) : null}
                       </div>
@@ -327,7 +326,7 @@ export const ResourcesPage: React.FC = () => {
           <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <div>
-              <strong>Lưu ý bảo mật Drive ({config.code}):</strong> Không lưu mật khẩu tài khoản dùng chung (Canva, email team...) trực tiếp lên Dashboard công khai. Chỉ đặt liên kết Drive đúng phân quyền và không tự ý mở quyền public.
+              <strong>Bảo mật ({config.code}):</strong> Không lưu mật khẩu dùng chung tại đây.
             </div>
           </div>
 

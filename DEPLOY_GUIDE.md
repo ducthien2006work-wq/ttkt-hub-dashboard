@@ -32,7 +32,13 @@ Bạn có **2 cách miễn phí** để gửi email tự động khi giao task, 
   2. Deploy dưới dạng **Web App** (Who has access: *Anyone*) → dán URL vào mục **`Webhook (Google Apps Script Gmail / n8n)`** trong Cài đặt.
 - *(Khi chưa bật gửi tự động, mọi thông báo vẫn có sẵn nút **`Mở Mail`** 1-click mở Gmail/Outlook điền sẵn người nhận, CC dự phòng, tiêu đề & nội dung.)*
 
-## Bước 4: Phân quyền RBAC & Nhập dữ liệu từ Google Sheets
+## Bước 4: Trang Admin Console Riêng (`/admin`) — Chỉ Chủ Sở Hữu Truy Cập
+- **Admin Console** đã được tách riêng hoàn toàn tại đường dẫn **`/admin`** với giao diện quản trị độc lập (tất cả chương trình, xóa chương trình, khôi phục mẫu, cấu hình Supabase Cloud, cấu hình Email tự động, phân quyền tài khoản Cloud & nhật ký thông báo).
+- **Bảo vệ 2 lớp:**
+  1. **Giao diện (`VITE_ADMIN_EMAILS`):** Mặc định chỉ **`ducthien2006.work@gmail.com`**. Thành viên khác (kể cả có vai trò `Leader`) sẽ **không thấy** nút *Admin Console* và nếu gõ thẳng `/admin` sẽ bị chặn bởi màn hình **`403 — Truy cập bị từ chối`**.
+  2. **Database (Supabase RLS `is_owner`):** Chạy file `supabase/schema.sql` mới nhất để chỉ tài khoản `is_owner = true` mới có quyền đổi vai trò thành viên và xóa chương trình trực tiếp trong database.
+
+## Bước 5: Phân quyền RBAC & Nhập dữ liệu từ Google Sheets
 - **Phân quyền 4 cấp (`Leader`, `Vice-Leader`, `Member`, `Viewer`):**
   - Tài khoản đầu tiên đăng ký trên Supabase sẽ tự động nhận quyền **`Leader`**; các thành viên sau mặc định là **`Member`**.
   - Leader vào **Cài đặt, Phân quyền & Free Hosting → Quản lý tài khoản Cloud** để đổi quyền cho từng người.

@@ -350,6 +350,7 @@ export interface AuthUser {
   name: string;
   role: 'Leader' | 'Vice-Leader' | 'Member' | 'Viewer';
   mode: 'local' | 'supabase';
+  isOwner?: boolean;
 }
 
 export type SyncStatus = 'local' | 'synced' | 'syncing' | 'error';

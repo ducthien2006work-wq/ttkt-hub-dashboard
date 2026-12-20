@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   CalendarClock,
@@ -25,6 +25,7 @@ import { OnsitePage } from './components/pages/OnsitePage';
 import { FinancePage } from './components/pages/FinancePage';
 import { ResourcesPage } from './components/pages/ResourcesPage';
 import { SettingsPage } from './components/pages/SettingsPage';
+import { AdminPage } from './components/pages/AdminPage';
 
 const MOBILE_BOTTOM_TABS: { key: ModuleKey | 'more'; label: string; icon: React.FC<{ className?: string }> }[] = [
   { key: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
@@ -34,12 +35,38 @@ const MOBILE_BOTTOM_TABS: { key: ModuleKey | 'more'; label: string; icon: React.
   { key: 'more', label: 'Menu', icon: Menu },
 ];
 
+function checkIsAdminPath(): boolean {
+  const path = window.location.pathname.toLowerCase();
+  return path === '/admin' || path.startsWith('/admin/');
+}
+
 const DashboardShell: React.FC = () => {
   const { user, authLoading, activeProgram, toast, unreadCount } = useWorkspace();
   const [activeTab, setActiveTab] = useState<ModuleKey>('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(checkIsAdminPath);
+
+  useEffect(() => {
+    const onPopState = () => setIsAdminRoute(checkIsAdminPath());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const openAdminRoute = () => {
+    if (!checkIsAdminPath()) {
+      window.history.pushState({}, '', '/admin');
+    }
+    setIsAdminRoute(true);
+  };
+
+  const closeAdminRoute = () => {
+    if (checkIsAdminPath()) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+  };
 
   if (authLoading) {
     return (
@@ -52,7 +79,24 @@ const DashboardShell: React.FC = () => {
   if (!user) {
     return (
       <>
-        <AuthModal />
+        <AuthModal adminOnlyNotice={isAdminRoute} />
+        <Toast toast={toast} />
+      </>
+    );
+  }
+
+  // Dedicated standalone Admin Console route (/admin) — strictly separated from Workspace
+  if (isAdminRoute) {
+    return (
+      <>
+        <AdminPage
+          onBackToWorkspace={closeAdminRoute}
+          onOpenCreateProgram={() => setCreateModalOpen(true)}
+        />
+        <CreateProgramModal
+          open={createModalOpen}
+          onClose={() => setCreateModalOpen(false)}
+        />
         <Toast toast={toast} />
       </>
     );
@@ -83,7 +127,7 @@ const DashboardShell: React.FC = () => {
       case 'resources':
         return <ResourcesPage />;
       case 'settings':
-        return <SettingsPage />;
+        return <SettingsPage onOpenAdmin={openAdminRoute} />;
       default:
         return <OverviewPage onNavigate={setActiveTab} />;
     }
@@ -97,6 +141,7 @@ const DashboardShell: React.FC = () => {
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
         onOpenCreateProgram={() => setCreateModalOpen(true)}
+        onOpenAdmin={openAdminRoute}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -147,7 +192,7 @@ const DashboardShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (Note #1) */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Điều hướng nhanh di động"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 pt-1.5 backdrop-blur lg:hidden"

@@ -61,30 +61,29 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
       open={open}
       onClose={onClose}
       title="Tạo chương trình mới"
-      subtitle="Khởi tạo workspace trống áp dụng quy trình chuẩn TTKT cho mùa sự kiện/dự án mới."
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="sm:col-span-2">
-            <label className={labelCls}>Tên chương trình / sự kiện *</label>
+            <label className={labelCls}>Tên chương trình *</label>
             <input
               type="text"
               required
               className={inputCls}
-              placeholder="VD: Ngày hội Chào tân 2027"
+              placeholder="Chào tân 2027"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
           <div>
-            <label className={labelCls}>Mã viết tắt *</label>
+            <label className={labelCls}>Mã *</label>
             <input
               type="text"
               required
               maxLength={12}
               className={`${inputCls} uppercase`}
-              placeholder="VD: CT27"
+              placeholder="CT27"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
             />
@@ -115,7 +114,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="sm:col-span-1">
-            <label className={labelCls}>Ngân sách dự kiến (VNĐ)</label>
+            <label className={labelCls}>Ngân sách (VNĐ)</label>
             <input
               type="number"
               min={0}
@@ -126,7 +125,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
             />
           </div>
           <div className="sm:col-span-1">
-            <label className={labelCls}>Hashtag mặc định</label>
+            <label className={labelCls}>Hashtag</label>
             <input
               type="text"
               className={inputCls}
@@ -136,7 +135,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
             />
           </div>
           <div className="sm:col-span-1">
-            <label className={labelCls}>Tagline / Slogan</label>
+            <label className={labelCls}>Tagline</label>
             <input
               type="text"
               className={inputCls}
@@ -147,7 +146,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
         </div>
 
         <div>
-          <label className={labelCls}>Chọn màu nhận diện (Theme Palette)</label>
+          <label className={labelCls}>Màu nhận diện</label>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {COLOR_PRESETS.map((preset) => {
               const selected =
@@ -185,7 +184,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
         </div>
 
         <div>
-          <label className={labelCls}>Danh sách ban phối hợp / Follow chéo (mỗi dòng 1 ban)</label>
+          <label className={labelCls}>Ban phối hợp (1 dòng/ban)</label>
           <textarea
             rows={3}
             className={inputCls}
@@ -202,7 +201,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
             className="h-4 w-4 accent-[var(--brand-primary)]"
           />
           <span className="font-medium text-slate-700">
-            Kế thừa sẵn bộ Quy chế & Guideline chuẩn TTKT (tự thay mã <strong>{code || 'PRJ'}</strong>)
+            Kế thừa quy chế chuẩn TTKT
           </span>
         </label>
 
@@ -212,7 +211,7 @@ export const CreateProgramModal: React.FC<{ open: boolean; onClose: () => void }
           </button>
           <button type="submit" className={primaryBtnCls}>
             <Plus className="h-4 w-4" />
-            Tạo chương trình
+            Tạo mới
           </button>
         </div>
       </form>
