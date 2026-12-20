@@ -570,6 +570,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         is_owner?: boolean;
         approval_status?: string;
         full_name?: string;
+        rejection_reason?: string | null;
       } | null;
       if (row && row.id === userId) {
         setUser((prev) => {
@@ -586,15 +587,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ? (row.approval_status as ApprovalStatus)
             : prev.approvalStatus || 'pending';
           const nextName = row.full_name || prev.name;
+          const nextRejection = row.rejection_reason ?? prev.rejectionReason ?? null;
           if (
             prev.role === nextRole &&
             prev.approvalStatus === nextApproval &&
             prev.name === nextName &&
+            prev.rejectionReason === nextRejection &&
             Boolean(prev.isOwner) === nextIsOwner
           ) {
             return prev;
           }
-          if (prev.role !== nextRole) {
+          if (prev.approvalStatus === 'approved' && nextApproval === 'rejected') {
+            notify(
+              nextRejection || 'Quyền truy cập dashboard của bạn đã bị thu hồi.',
+              'error'
+            );
+          } else if (prev.role !== nextRole) {
             notify(`Vai trò tài khoản của bạn đã được cập nhật thành ${nextRole}.`, 'info');
           }
           return {
@@ -603,6 +611,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             isOwner: nextIsOwner,
             approvalStatus: nextApproval,
             name: nextName,
+            rejectionReason: nextRejection,
           };
         });
       }
@@ -675,6 +684,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setSyncStatus('local');
         return;
       }
+      if (!user.isOwner && user.approvalStatus !== 'approved') return;
       setSyncStatus('syncing');
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {

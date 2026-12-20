@@ -70,6 +70,7 @@ export const PendingApprovalGate: React.FC = () => {
   if (!user) return null;
 
   const isRejected = user.approvalStatus === 'rejected';
+  const wasRemoved = Boolean(user.rejectionReason && /xóa khỏi|thu hồi/i.test(user.rejectionReason));
   const selectedProgram = joinablePrograms.find((p) => p.id === (programId || user.requestedProgramId));
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -147,9 +148,15 @@ export const PendingApprovalGate: React.FC = () => {
             <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
               <div>
-                <p className="font-bold">Hồ sơ trước đó chưa được duyệt.</p>
+                <p className="font-bold">
+                  {wasRemoved ? 'Quyền truy cập của bạn đã bị thu hồi.' : 'Hồ sơ trước đó chưa được duyệt.'}
+                </p>
                 {user.rejectionReason && <p className="mt-0.5">Lý do: {user.rejectionReason}</p>}
-                <p className="mt-1 text-rose-700">Bạn có thể chỉnh sửa thông tin và gửi lại.</p>
+                <p className="mt-1 text-rose-700">
+                  {wasRemoved
+                    ? 'Bạn không còn nằm trong danh sách thành viên. Nếu cần tham gia lại, hãy gửi yêu cầu mới để Leader duyệt.'
+                    : 'Bạn có thể chỉnh sửa thông tin và gửi lại.'}
+                </p>
               </div>
             </div>
           )}

@@ -356,6 +356,86 @@ set is_owner = true, role = 'Leader', approval_status = 'approved'
 from auth.users u
 where p.id = u.id and lower(u.email) = 'ducthien2006.work@gmail.com';
 
+create or replace function public.revoke_member_access_by_email(
+  p_email text,
+  p_program_id text default null,
+  p_reason text default 'Bạn đã bị xóa khỏi danh sách thành viên của team.'
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_target_id uuid;
+  v_target_is_owner boolean;
+  v_target_role text;
+  v_still_in_other_program boolean;
+begin
+  if not public.is_ttkt_leader() then
+    raise exception 'Only Core Team can remove members';
+  end if;
+
+  if p_email is null or trim(p_email) = '' then
+    return false;
+  end if;
+
+  select id, is_owner, role
+    into v_target_id, v_target_is_owner, v_target_role
+  from public.ttkt_profiles
+  where lower(email) = lower(trim(p_email))
+  limit 1;
+
+  if v_target_id is null then
+    return false;
+  end if;
+
+  if v_target_id = auth.uid() then
+    raise exception 'Cannot remove yourself';
+  end if;
+
+  if v_target_is_owner = true then
+    raise exception 'Cannot remove Owner access';
+  end if;
+
+  if v_target_role = 'Leader' and not public.is_ttkt_owner() then
+    raise exception 'Only Owner can remove a Leader';
+  end if;
+
+  if v_target_role = 'Vice-Leader' and not public.is_ttkt_leader_only() then
+    raise exception 'Only Leader/Owner can remove a Vice-Leader';
+  end if;
+
+  select exists (
+    select 1
+    from public.ttkt_programs prog
+    cross join lateral jsonb_array_elements(coalesce(prog.data -> 'members', '[]'::jsonb)) as m
+    where (p_program_id is null or prog.id <> p_program_id)
+      and lower(trim(coalesce(m ->> 'email', ''))) = lower(trim(p_email))
+  )
+  into v_still_in_other_program;
+
+  if v_still_in_other_program then
+    return false;
+  end if;
+
+  update public.ttkt_profiles
+  set
+    approval_status = 'rejected',
+    role = 'Member',
+    requested_program_id = null,
+    rejection_reason = coalesce(nullif(trim(p_reason), ''), 'Bạn đã bị xóa khỏi danh sách thành viên của team.'),
+    reviewed_by = auth.uid(),
+    reviewed_at = now(),
+    updated_at = now()
+  where id = v_target_id;
+
+  return true;
+end;
+$$;
+
+grant execute on function public.revoke_member_access_by_email(text, text, text) to authenticated;
+
 -- 6. Bật Row Level Security (Khóa dữ liệu cho thành viên đã duyệt & thao tác nhạy cảm cho Owner)
 alter table public.ttkt_profiles enable row level security;
 alter table public.ttkt_programs enable row level security;

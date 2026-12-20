@@ -611,6 +611,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               </button>
                             </>
                           )}
+                          {!pf.is_owner && pf.approval_status === 'approved' && pf.id !== user.id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void reviewMemberRegistration(
+                                  pf,
+                                  'rejected',
+                                  'Member',
+                                  undefined,
+                                  'Quyền truy cập đã bị thu hồi bởi Owner.'
+                                ).then((res) => {
+                                  if (res.ok && pf.email) {
+                                    const targetEmail = pf.email.trim().toLowerCase();
+                                    updateActiveProgram((prev) => ({
+                                      ...prev,
+                                      members: prev.members.filter(
+                                        (m) => m.email.trim().toLowerCase() !== targetEmail
+                                      ),
+                                    }));
+                                  }
+                                  void loadCloudProfiles();
+                                });
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            >
+                              Thu hồi
+                            </button>
+                          )}
                           <select
                             value={pf.role}
                             disabled={pf.id === user.id || Boolean(pf.is_owner)}

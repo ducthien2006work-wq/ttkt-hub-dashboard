@@ -271,7 +271,7 @@ export const MembersPage: React.FC = () => {
     }
   };
 
-  const deleteMember = (id: string) => {
+  const deleteMember = async (id: string) => {
     const target = members.find((m) => m.id === id);
     if (target && isOwnerEmail(target.email)) {
       notify('Định xóa sổ Owner khỏi team luôn hả =)) Không có cửa đâu nhé!', 'error');
@@ -285,6 +285,40 @@ export const MembersPage: React.FC = () => {
       notify('Bình tĩnh nào, không được tự kích mình khỏi team đâu bạn ơi =))', 'error');
       return;
     }
+    if (target && target.role === 'Leader' && !isAdmin) {
+      notify('Bình tĩnh bạn ơi, chỉ có Owner mới xóa được Leader nhé =))', 'error');
+      return;
+    }
+    if (target && target.role === 'Vice-Leader' && !perms.isLeader) {
+      notify('Chỉ Leader hoặc Owner mới được xóa Vice-Leader khỏi team.', 'error');
+      return;
+    }
+
+    if (user?.mode === 'supabase' && target?.email?.trim()) {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data: revoked, error } = await client.rpc('revoke_member_access_by_email', {
+          p_email: target.email.trim(),
+          p_program_id: activeProgram.config.id,
+          p_reason: `Bạn đã bị xóa khỏi chương trình ${activeProgram.config.code}.`,
+        });
+        if (error) {
+          notify(`Không thể xóa thành viên: ${error.message}`, 'error');
+          return;
+        }
+        updateActiveProgram((prev) => ({
+          ...prev,
+          members: prev.members.filter((m) => m.id !== id),
+        }));
+        notify(
+          revoked
+            ? 'Đã xóa thành viên & thu hồi ngay quyền truy cập dashboard!'
+            : 'Đã xóa thành viên khỏi chương trình này.'
+        );
+        return;
+      }
+    }
+
     updateActiveProgram((prev) => ({
       ...prev,
       members: prev.members.filter((m) => m.id !== id),
