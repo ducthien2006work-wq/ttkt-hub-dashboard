@@ -864,7 +864,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           `- Email: ${user.email}`,
           `- Chương trình: ${input.programLabel || input.programId}`,
           `- SĐT: ${enrichedOnboarding.phone || 'Chưa cung cấp'}`,
-          `- Mảng: ${enrichedOnboarding.track || 'Truyền thông'}`,
           `- Lớp/Khóa: ${enrichedOnboarding.classUnit || '—'}`,
           `- Ghi chú: ${enrichedOnboarding.note || '—'}`,
           ``,
@@ -937,6 +936,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 track: ob.track || existing.track,
                 skills: ob.skills && ob.skills.length > 0 ? ob.skills : existing.skills,
                 backupContactName: ob.backupContactName || existing.backupContactName,
+                backupChannel: ob.backupChannel || existing.backupChannel,
                 backupPhone: ob.backupPhone || existing.backupPhone,
                 backupEmail: ob.backupEmail || existing.backupEmail,
               }
@@ -954,6 +954,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 track: ob.track || 'Truyền thông',
                 skills: ob.skills || [],
                 backupContactName: ob.backupContactName || '',
+                backupChannel: ob.backupChannel || '',
                 backupPhone: ob.backupPhone || '',
                 backupEmail: ob.backupEmail || '',
               };

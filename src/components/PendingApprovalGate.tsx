@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getSupabaseClient } from '../lib/supabase';
-import { JoinableProgramSummary, MemberTrack } from '../types/dashboard';
+import { JoinableProgramSummary } from '../types/dashboard';
 import { inputCls, labelCls, primaryBtnCls, secondaryBtnCls } from './ui/Modal';
 
 export const PendingApprovalGate: React.FC = () => {
@@ -33,10 +33,8 @@ export const PendingApprovalGate: React.FC = () => {
   const [phone, setPhone] = useState(ob.phone || '');
   const [classUnit, setClassUnit] = useState(ob.classUnit || '');
   const [studentId, setStudentId] = useState(ob.studentId || '');
-  const [track, setTrack] = useState<MemberTrack>(ob.track || 'Truyền thông');
-  const [skillsText, setSkillsText] = useState((ob.skills || []).join(', '));
   const [socialLink, setSocialLink] = useState(ob.socialLink || '');
-  const [backupContactName, setBackupContactName] = useState(ob.backupContactName || '');
+  const [backupChannel, setBackupChannel] = useState(ob.backupChannel || '');
   const [backupPhone, setBackupPhone] = useState(ob.backupPhone || '');
   const [backupEmail, setBackupEmail] = useState(ob.backupEmail || '');
   const [note, setNote] = useState(ob.note || '');
@@ -86,10 +84,6 @@ export const PendingApprovalGate: React.FC = () => {
       return;
     }
     setSubmitting(true);
-    const skills = skillsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
     const label = selectedProgram ? `[${selectedProgram.code}] ${selectedProgram.name}` : programId;
     const res = await submitJoinRequest({
       programId,
@@ -100,10 +94,8 @@ export const PendingApprovalGate: React.FC = () => {
         phone: phone.trim(),
         classUnit: classUnit.trim(),
         studentId: studentId.trim(),
-        track,
-        skills,
         socialLink: socialLink.trim(),
-        backupContactName: backupContactName.trim(),
+        backupChannel: backupChannel.trim(),
         backupPhone: backupPhone.trim(),
         backupEmail: backupEmail.trim(),
         note: note.trim(),
@@ -198,19 +190,17 @@ export const PendingApprovalGate: React.FC = () => {
                   </p>
                 </div>
                 <div>
-                  <span className="font-semibold text-slate-400">Mảng</span>
-                  <p className="mt-0.5 font-bold text-slate-900">{ob.track || 'Truyền thông'}</p>
-                </div>
-                <div>
                   <span className="font-semibold text-slate-400">SĐT / Lớp</span>
                   <p className="mt-0.5 font-bold text-slate-900">
                     {[ob.phone, ob.classUnit].filter(Boolean).join(' · ') || '—'}
                   </p>
                 </div>
-                {ob.skills && ob.skills.length > 0 && (
-                  <div className="sm:col-span-2">
-                    <span className="font-semibold text-slate-400">Kỹ năng</span>
-                    <p className="mt-0.5 font-bold text-slate-900">{ob.skills.join(', ')}</p>
+                {(ob.backupChannel || ob.backupPhone || ob.backupEmail) && (
+                  <div>
+                    <span className="font-semibold text-slate-400">Liên lạc dự phòng của bạn</span>
+                    <p className="mt-0.5 font-bold text-slate-900">
+                      {[ob.backupChannel, ob.backupPhone, ob.backupEmail].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
                 )}
               </div>
@@ -302,18 +292,6 @@ export const PendingApprovalGate: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className={labelCls}>Mảng tham gia *</label>
-                  <select
-                    className={inputCls}
-                    value={track}
-                    onChange={(e) => setTrack(e.target.value as MemberTrack)}
-                  >
-                    <option value="Truyền thông">Truyền thông</option>
-                    <option value="Kỹ thuật">Kỹ thuật</option>
-                    <option value="Cả hai">Cả hai</option>
-                  </select>
-                </div>
-                <div>
                   <label className={labelCls}>Lớp / Khóa / Đơn vị</label>
                   <input
                     className={inputCls}
@@ -331,18 +309,6 @@ export const PendingApprovalGate: React.FC = () => {
                     placeholder="241xxxxxxx"
                   />
                 </div>
-              </div>
-
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label className={labelCls}>Kỹ năng (cách nhau dấu phẩy)</label>
-                  <input
-                    className={inputCls}
-                    value={skillsText}
-                    onChange={(e) => setSkillsText(e.target.value)}
-                    placeholder="Design, Content, Quay chụp..."
-                  />
-                </div>
                 <div>
                   <label className={labelCls}>Link Facebook / Zalo</label>
                   <input
@@ -355,13 +321,13 @@ export const PendingApprovalGate: React.FC = () => {
               </div>
 
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                <p className="text-xs font-bold text-slate-700">Liên lạc dự phòng (tùy chọn)</p>
+                <p className="text-xs font-bold text-slate-700">Liên lạc dự phòng của bạn (tùy chọn)</p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <input
                     className={inputCls}
-                    value={backupContactName}
-                    onChange={(e) => setBackupContactName(e.target.value)}
-                    placeholder="Tên người / kênh"
+                    value={backupChannel}
+                    onChange={(e) => setBackupChannel(e.target.value)}
+                    placeholder="Kênh dự phòng (Zalo / IG / Telegram)"
                   />
                   <input
                     className={inputCls}

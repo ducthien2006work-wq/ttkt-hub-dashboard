@@ -26,7 +26,6 @@ import {
   CrossFollowItem,
   Member,
   MemberRole,
-  MemberTrack,
 } from '../../types/dashboard';
 import { getInitials, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
@@ -144,11 +143,9 @@ export const MembersPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
-  const [trackFilter, setTrackFilter] = useState('ALL');
 
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<Member>(emptyMember());
-  const [skillsInput, setSkillsInput] = useState('');
 
   const [crossModalOpen, setCrossModalOpen] = useState(false);
   const [editingCross, setEditingCross] = useState<CrossFollowItem>(emptyCross());
@@ -157,26 +154,23 @@ export const MembersPage: React.FC = () => {
     const q = search.trim().toLowerCase();
     return members.filter((m) => {
       if (roleFilter !== 'ALL' && m.role !== roleFilter) return false;
-      if (trackFilter !== 'ALL' && m.track !== trackFilter) return false;
       if (!q) return true;
       return (
         m.fullName.toLowerCase().includes(q) ||
         m.nickname.toLowerCase().includes(q) ||
         m.classUnit.toLowerCase().includes(q) ||
-        m.skills.some((s) => s.toLowerCase().includes(q))
+        m.studentId.toLowerCase().includes(q)
       );
     });
-  }, [members, search, roleFilter, trackFilter]);
+  }, [members, search, roleFilter]);
 
   const openAddMember = () => {
     setEditingMember(emptyMember());
-    setSkillsInput('');
     setMemberModalOpen(true);
   };
 
   const openEditMember = (m: Member) => {
     setEditingMember({ ...m });
-    setSkillsInput(m.skills.join(', '));
     setMemberModalOpen(true);
   };
 
@@ -187,10 +181,6 @@ export const MembersPage: React.FC = () => {
       ...editingMember,
       id: editingMember.id || uid('m'),
       fullName: editingMember.fullName.trim(),
-      skills: skillsInput
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
     };
     updateActiveProgram((prev) => {
       const exists = prev.members.some((m) => m.id === saved.id);
@@ -397,12 +387,12 @@ export const MembersPage: React.FC = () => {
             </div>
           )}
           {/* Filters */}
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="relative sm:col-span-2">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Tìm theo tên, biệt danh, lớp, kỹ năng..."
+                placeholder="Tìm theo tên, biệt danh, lớp, MSSV..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className={`${inputCls} pl-9`}
@@ -418,16 +408,6 @@ export const MembersPage: React.FC = () => {
               <option value="Vice-Leader">Vice-Leader</option>
               <option value="Member">Member</option>
               <option value="Support">Support</option>
-            </select>
-            <select
-              className={inputCls}
-              value={trackFilter}
-              onChange={(e) => setTrackFilter(e.target.value)}
-            >
-              <option value="ALL">Tất cả mảng</option>
-              <option value="Truyền thông">Truyền thông</option>
-              <option value="Kỹ thuật">Kỹ thuật</option>
-              <option value="Cả hai">Cả hai</option>
             </select>
           </div>
 
@@ -492,23 +472,7 @@ export const MembersPage: React.FC = () => {
 
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <Badge tone={roleTone(m.role)}>{m.role}</Badge>
-                      <Badge tone={m.track === 'Kỹ thuật' ? 'sky' : m.track === 'Truyền thông' ? 'emerald' : 'slate'}>
-                        {m.track}
-                      </Badge>
                     </div>
-
-                    {m.skills.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {m.skills.map((s) => (
-                          <span
-                            key={s}
-                            className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
-                          >
-                            {s}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
                   <div className="mt-4 space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
@@ -563,9 +527,7 @@ export const MembersPage: React.FC = () => {
                     <th className="px-4 py-3">Họ tên</th>
                     <th className="px-4 py-3">Lớp / MSSV</th>
                     <th className="px-4 py-3">Vai trò</th>
-                    <th className="px-4 py-3">Mảng</th>
                     <th className="px-4 py-3">Liên hệ</th>
-                    <th className="px-4 py-3">Kỹ năng</th>
                     <th className="px-4 py-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -585,12 +547,10 @@ export const MembersPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <Badge tone={roleTone(m.role)}>{m.role}</Badge>
                       </td>
-                      <td className="px-4 py-3 text-xs font-medium text-slate-700">{m.track}</td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         <div>{m.phone || '—'}</div>
                         <div className="truncate max-w-[180px] text-slate-400">{m.email}</div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">{m.skills.join(', ') || '—'}</td>
                       <td className="px-4 py-3 text-right">
                         {perms.canManageMembers ? (
                           <>
@@ -670,7 +630,6 @@ export const MembersPage: React.FC = () => {
                               {ob.nickname ? ` (${ob.nickname})` : ''}
                             </h3>
                             <Badge tone="amber">Chờ duyệt</Badge>
-                            {ob.track && <Badge tone="brand">{ob.track}</Badge>}
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500">{pf.email}</p>
                         </div>
@@ -698,17 +657,11 @@ export const MembersPage: React.FC = () => {
                       <div>
                         <span className="text-slate-400">Liên lạc dự phòng</span>
                         <p className="font-semibold text-slate-800">
-                          {[ob.backupContactName, ob.backupPhone || ob.backupEmail]
+                          {[ob.backupChannel, ob.backupPhone, ob.backupEmail, ob.backupContactName]
                             .filter(Boolean)
                             .join(' · ') || '—'}
                         </p>
                       </div>
-                      {ob.skills && ob.skills.length > 0 && (
-                        <div className="sm:col-span-2">
-                          <span className="text-slate-400">Kỹ năng</span>
-                          <p className="font-semibold text-slate-800">{ob.skills.join(', ')}</p>
-                        </div>
-                      )}
                       {ob.socialLink && (
                         <div className="sm:col-span-2">
                           <span className="text-slate-400">Mạng xã hội</span>
@@ -941,20 +894,6 @@ export const MembersPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className={labelCls}>Mảng chuyên môn</label>
-              <select
-                className={inputCls}
-                value={editingMember.track}
-                onChange={(e) =>
-                  setEditingMember({ ...editingMember, track: e.target.value as MemberTrack })
-                }
-              >
-                <option value="Truyền thông">Truyền thông</option>
-                <option value="Kỹ thuật">Kỹ thuật</option>
-                <option value="Cả hai">Cả hai</option>
-              </select>
-            </div>
-            <div>
               <label className={labelCls}>Lớp / Đơn vị</label>
               <input
                 className={inputCls}
@@ -1006,41 +945,11 @@ export const MembersPage: React.FC = () => {
               />
             </div>
           </div>
-          <div>
-            <label className={labelCls}>Kỹ năng</label>
-            <input
-              className={inputCls}
-              placeholder="Design, LED, Quay phim..."
-              value={skillsInput}
-              onChange={(e) => setSkillsInput(e.target.value)}
-            />
-          </div>
           <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
             <p className="text-xs font-extrabold uppercase text-amber-800">
-              Liên lạc dự phòng
+              Liên lạc dự phòng của bạn
             </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={labelCls}>Tên / Quan hệ</label>
-                <input
-                  className={inputCls}
-                  value={editingMember.backupContactName || ''}
-                  onChange={(e) =>
-                    setEditingMember({ ...editingMember, backupContactName: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Kênh phụ</label>
-                <input
-                  className={inputCls}
-                  placeholder="Zalo / Telegram"
-                  value={editingMember.backupChannel || ''}
-                  onChange={(e) =>
-                    setEditingMember({ ...editingMember, backupChannel: e.target.value })
-                  }
-                />
-              </div>
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className={labelCls}>SĐT phụ</label>
                 <input
@@ -1059,6 +968,17 @@ export const MembersPage: React.FC = () => {
                   value={editingMember.backupEmail || ''}
                   onChange={(e) =>
                     setEditingMember({ ...editingMember, backupEmail: e.target.value })
+                  }
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Kênh phụ</label>
+                <input
+                  className={inputCls}
+                  placeholder="Zalo / Telegram / IG"
+                  value={editingMember.backupChannel || ''}
+                  onChange={(e) =>
+                    setEditingMember({ ...editingMember, backupChannel: e.target.value })
                   }
                 />
               </div>
@@ -1194,34 +1114,12 @@ export const MembersPage: React.FC = () => {
             >
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.fullName} ({m.role} · {m.track})
+                  {m.fullName} ({m.role})
                 </option>
               ))}
             </select>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelCls}>Tên / Quan hệ</label>
-              <input
-                className={inputCls}
-                placeholder="Zalo phụ"
-                value={backupForm.backupContactName}
-                onChange={(e) =>
-                  setBackupForm({ ...backupForm, backupContactName: e.target.value })
-                }
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Kênh phụ</label>
-              <input
-                className={inputCls}
-                placeholder="Zalo / Telegram"
-                value={backupForm.backupChannel}
-                onChange={(e) =>
-                  setBackupForm({ ...backupForm, backupChannel: e.target.value })
-                }
-              />
-            </div>
+          <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className={labelCls}>SĐT phụ</label>
               <input
@@ -1242,6 +1140,17 @@ export const MembersPage: React.FC = () => {
                 value={backupForm.backupEmail}
                 onChange={(e) =>
                   setBackupForm({ ...backupForm, backupEmail: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Kênh phụ</label>
+              <input
+                className={inputCls}
+                placeholder="Zalo / Telegram / IG"
+                value={backupForm.backupChannel}
+                onChange={(e) =>
+                  setBackupForm({ ...backupForm, backupChannel: e.target.value })
                 }
               />
             </div>

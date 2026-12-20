@@ -355,6 +355,7 @@ export interface OnboardingProfileData {
   skills?: string[];
   socialLink?: string;
   backupContactName?: string;
+  backupChannel?: string;
   backupPhone?: string;
   backupEmail?: string;
   note?: string;
