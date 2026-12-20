@@ -165,7 +165,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-slate-900 transition hover:bg-slate-200 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
-            Quay lại Workspace
+            Về Workspace
           </button>
         </div>
       </div>
@@ -313,7 +313,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   key={t.key}
                   type="button"
                   onClick={() => setTab(t.key)}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-300 hover:bg-white/10 hover:text-white'

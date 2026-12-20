@@ -927,6 +927,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         email: email.trim(),
         password,
         options: {
+          emailRedirectTo: window.location.origin,
           data: { full_name: name.trim() || email.split('@')[0], role: 'Member' },
         },
       });

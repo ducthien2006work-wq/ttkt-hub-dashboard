@@ -355,7 +355,7 @@ export interface NotificationSettings {
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  autoEmailEnabled: false,
+  autoEmailEnabled: true,
   emailProvider: 'vercel_resend',
   webhookUrl: '',
   senderName: 'TTKT Hub Bot',

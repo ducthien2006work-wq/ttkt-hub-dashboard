@@ -182,8 +182,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
           {mode === 'demo' ? (
             <form onSubmit={handleDemo} className="space-y-4">
               <div>
-                <label className={labelCls}>Tên hiển thị</label>
+                <label htmlFor="auth-demo-name" className={labelCls}>Tên hiển thị</label>
                 <input
+                  id="auth-demo-name"
                   type="text"
                   className={inputCls}
                   placeholder="Minh Quân"
@@ -192,8 +193,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                 />
               </div>
               <div>
-                <label className={labelCls}>Email (tùy chọn)</label>
+                <label htmlFor="auth-demo-email" className={labelCls}>Email (tùy chọn)</label>
                 <input
+                  id="auth-demo-email"
                   type="email"
                   className={inputCls}
                   placeholder="email@example.com"
@@ -202,8 +204,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                 />
               </div>
               <div>
-                <label className={labelCls}>Vai trò</label>
+                <label htmlFor="auth-demo-role" className={labelCls}>Vai trò</label>
                 <select
+                  id="auth-demo-role"
                   className={inputCls}
                   value={role}
                   onChange={(e) => setRole(e.target.value as AuthUser['role'])}
@@ -263,8 +266,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
               )}
               {mode === 'signup' && (
                 <div>
-                  <label className={labelCls}>Họ và tên</label>
+                  <label htmlFor="auth-cloud-name" className={labelCls}>Họ và tên</label>
                   <input
+                    id="auth-cloud-name"
                     type="text"
                     required
                     className={inputCls}
@@ -275,8 +279,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                 </div>
               )}
               <div>
-                <label className={labelCls}>Email</label>
+                <label htmlFor="auth-cloud-email" className={labelCls}>Email</label>
                 <input
+                  id="auth-cloud-email"
                   type="email"
                   required
                   className={inputCls}
@@ -286,8 +291,9 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                 />
               </div>
               <div>
-                <label className={labelCls}>Mật khẩu</label>
+                <label htmlFor="auth-cloud-password" className={labelCls}>Mật khẩu</label>
                 <input
+                  id="auth-cloud-password"
                   type="password"
                   required
                   minLength={6}

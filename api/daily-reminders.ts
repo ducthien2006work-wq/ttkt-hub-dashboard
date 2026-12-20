@@ -251,7 +251,7 @@ export const POST = handleSchedule(async (metadata) => {
     const program = row.data || {};
     const cfg = program.config || {};
     const ns = cfg.notificationSettings || {};
-    if (!ns.autoEmailEnabled || ns.notifyOnDeadline === false) continue;
+    if (ns.autoEmailEnabled === false || ns.notifyOnDeadline === false) continue;
 
     const code = cfg.code || row.code || 'TTKT';
     const name = cfg.name || row.name || code;
