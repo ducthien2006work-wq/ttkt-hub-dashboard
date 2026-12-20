@@ -32,6 +32,7 @@ import {
   getNotificationSettings,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
+import { syncTaskChangeBackToContent } from '../../lib/contentTaskSync';
 import { exportTasksCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
 import {
@@ -286,6 +287,7 @@ export const TasksPage: React.FC = () => {
       return {
         ...prev,
         tasks: exists ? prev.tasks.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev.tasks],
+        contentPosts: syncTaskChangeBackToContent(saved, prev.contentPosts),
       };
     });
 
@@ -318,10 +320,17 @@ export const TasksPage: React.FC = () => {
 
   const updateInline = (id: string, patch: Partial<TaskItem>) => {
     const prevTask = tasks.find((t) => t.id === id);
-    updateActiveProgram((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    }));
+    updateActiveProgram((prev) => {
+      const nextTasks = prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t));
+      const updatedOne = nextTasks.find((t) => t.id === id);
+      return {
+        ...prev,
+        tasks: nextTasks,
+        contentPosts: updatedOne
+          ? syncTaskChangeBackToContent(updatedOne, prev.contentPosts)
+          : prev.contentPosts,
+      };
+    });
     if (!prevTask) return;
     const updated = { ...prevTask, ...patch };
     if (patch.status && (patch.status === 'Chờ duyệt' || patch.status === 'Đã sửa theo feedback') && prevTask.status !== patch.status) {
@@ -493,6 +502,7 @@ export const TasksPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
                       <Badge tone="slate">{t.section}</Badge>
+                      {t.sourceContentId && <Badge tone="sky">Content</Badge>}
                       <Badge tone={deadlineTone(meta.tone)}>{meta.label}</Badge>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -608,7 +618,14 @@ export const TasksPage: React.FC = () => {
                       <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
                     </td>
                     <td className="px-2.5 py-3 max-w-[220px]">
-                      <p className="font-semibold text-slate-900">{t.name}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-slate-900">{t.name}</p>
+                        {t.sourceContentId && (
+                          <Badge tone="sky" className="text-[10px] px-1.5 py-0">
+                            Content
+                          </Badge>
+                        )}
+                      </div>
                       {t.feedbackNote && (
                         <p className="mt-0.5 truncate text-[11px] text-amber-700">
                           FB: {t.feedbackNote}
@@ -740,7 +757,14 @@ export const TasksPage: React.FC = () => {
                         className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
+                          <div className="flex items-center gap-1">
+                            <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
+                            {t.sourceContentId && (
+                              <Badge tone="sky" className="text-[10px] px-1.5 py-0">
+                                Content
+                              </Badge>
+                            )}
+                          </div>
                           <span className="text-[10px] font-semibold text-slate-400">{t.section}</span>
                         </div>
                         <button

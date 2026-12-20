@@ -32,6 +32,8 @@ const EVENT_META: Record<
   task_submitted: { label: 'Nộp task / Chờ duyệt', tone: 'violet' },
   task_feedback: { label: 'Feedback mới', tone: 'brand' },
   content_approval: { label: 'Duyệt bài', tone: 'emerald' },
+  meeting_updated: { label: 'Lịch họp mới', tone: 'sky' },
+  meeting_reminder: { label: 'Sắp đến giờ họp', tone: 'amber' },
 };
 
 export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({

@@ -8,6 +8,7 @@ import {
   ProgramData,
 } from '../types/dashboard';
 import { formatShortDate, getDeadlineMeta, toLocalDateString, uid } from './utils';
+import { buildMeetingEmailContent, getMeetingRecipients, getNextMeetingOccurrence } from './meetings';
 
 export function getNotificationSettings(config: ProgramConfig): NotificationSettings {
   return {
@@ -255,6 +256,41 @@ export function createDeadlineNotifications(
       emailNote: isOverdue && backup ? `Đã sẵn sàng CC dự phòng (${backup}) • ${label}` : label,
       emailSubject: title,
       emailBody,
+      dedupeKey,
+    });
+  }
+
+  // Upcoming weekly meetings auto-reminders
+  for (const mtg of program.weeklyMeetings || []) {
+    if (!mtg.active) continue;
+    const occ = getNextMeetingOccurrence(mtg);
+    const remindHrs = Math.max(1, mtg.remindBeforeHours || 2);
+    if (occ.hoursUntil <= 0 || occ.hoursUntil > remindHrs) continue;
+
+    const dedupeKey = `mtg-${mtg.id}-${occ.dateStr}`;
+    if (existingKeys.has(dedupeKey)) continue;
+
+    const rec = getMeetingRecipients(mtg, program.members);
+    if (rec.names.length === 0) continue;
+
+    const { subject, body } = buildMeetingEmailContent(mtg, program.config.code, 'reminder');
+    created.push({
+      id: uid('ntf'),
+      type: 'meeting_reminder',
+      title: subject,
+      message: `${mtg.title} • ${occ.countdownLabel}${mtg.location ? ` · ${mtg.location}` : ''}`,
+      recipientName: rec.names.length > 2 ? `${rec.names.slice(0, 2).join(', ')} (+${rec.names.length - 2})` : rec.names.join(', '),
+      recipientEmail: rec.primaryEmail,
+      ccEmails: rec.ccEmails,
+      actorName,
+      relatedId: mtg.id,
+      targetTab: 'schedule',
+      createdAt: new Date().toISOString(),
+      read: false,
+      emailStatus: 'queued_local',
+      emailNote: `Nhắc trước ${remindHrs} giờ`,
+      emailSubject: subject,
+      emailBody: body,
       dedupeKey,
     });
   }

@@ -144,6 +144,8 @@ export interface TaskItem {
   status: TaskStatus;
   outputLink: string;
   note: string;
+  sourceContentId?: string;
+  sourceContentTrack?: 'tt' | 'kt';
 }
 
 export interface ContentPost {
@@ -285,13 +287,34 @@ export interface AssetLink {
   accessNote: string;
 }
 
+export type WeeklyMeetingDay = 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'CN';
+
+export interface WeeklyMeeting {
+  id: string;
+  title: string;
+  day: WeeklyMeetingDay;
+  startTime: string;
+  endTime: string;
+  location: string;
+  meetingLink: string;
+  agenda: string;
+  participants: 'ALL' | 'CORE' | 'CUSTOM';
+  customMemberIds?: string[];
+  remindBeforeHours: number;
+  active: boolean;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export type NotificationEventType =
   | 'task_assigned'
   | 'task_due_soon'
   | 'task_overdue'
   | 'task_submitted'
   | 'task_feedback'
-  | 'content_approval';
+  | 'content_approval'
+  | 'meeting_updated'
+  | 'meeting_reminder';
 
 export type NotificationEmailStatus = 'sent' | 'queued_local' | 'failed' | 'skipped';
 
@@ -358,6 +381,7 @@ export interface ProgramData {
   meetingMinutes: MeetingMinute[];
   assets: AssetLink[];
   notifications?: NotificationItem[];
+  weeklyMeetings?: WeeklyMeeting[];
 }
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';

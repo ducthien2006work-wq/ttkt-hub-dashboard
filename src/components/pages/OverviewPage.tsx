@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { ModuleKey } from '../../types/dashboard';
-import { formatDayMonth, formatVND, getDeadlineMeta } from '../../lib/utils';
+import { SCHEDULE_DAY_LABELS, formatDayMonth, formatVND, getDeadlineMeta } from '../../lib/utils';
+import { getNextMeetingOccurrence } from '../../lib/meetings';
 import { getPermissions } from '../../lib/permissions';
 import { Badge, StatCard } from '../ui/Modal';
 import { DonutChart, TrendAreaChart } from '../ui/Charts';
@@ -236,6 +237,14 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
 
   const eventMeta = config.eventDate ? getDeadlineMeta(config.eventDate, false) : null;
 
+  const nextMeetingInfo = useMemo(() => {
+    const active = (activeProgram.weeklyMeetings || []).filter((m) => m.active);
+    if (active.length === 0) return null;
+    const mapped = active.map((m) => ({ m, occ: getNextMeetingOccurrence(m) }));
+    mapped.sort((a, b) => a.occ.hoursUntil - b.occ.hoursUntil);
+    return mapped[0];
+  }, [activeProgram.weeklyMeetings]);
+
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
@@ -254,6 +263,16 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
                   <CalendarDays className="h-3.5 w-3.5" />
                   D-{eventMeta.daysDiff} đến ngày sự kiện
                 </span>
+              )}
+              {nextMeetingInfo && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('schedule')}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold text-white backdrop-blur transition hover:bg-white/35 cursor-pointer"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Họp tuần: {SCHEDULE_DAY_LABELS[nextMeetingInfo.m.day]} · {nextMeetingInfo.m.startTime} ({nextMeetingInfo.occ.countdownLabel})
+                </button>
               )}
             </div>
             <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">

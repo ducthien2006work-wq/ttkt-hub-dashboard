@@ -31,6 +31,7 @@ import {
   findMemberByName,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
+import { mapContentStatusToTaskStatus, syncContentPostToTasks } from '../../lib/contentTaskSync';
 import { exportContentCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
 import {
@@ -97,6 +98,7 @@ export const ContentPage: React.FC = () => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ContentPost>(makeEmptyPost());
+  const [syncToTasks, setSyncToTasks] = useState(true);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -172,19 +174,28 @@ export const ContentPage: React.FC = () => {
     field: 'ttStatus' | 'ktStatus',
     val: ContentTrackStatus
   ) => {
+    const track: 'tt' | 'kt' = field === 'ttStatus' ? 'tt' : 'kt';
+    const mappedStatus = mapContentStatusToTaskStatus(val);
     updateActiveProgram((prev) => ({
       ...prev,
       contentPosts: prev.contentPosts.map((p) => (p.id === id ? { ...p, [field]: val } : p)),
+      tasks: prev.tasks.map((t) =>
+        t.sourceContentId === id && t.sourceContentTrack === track
+          ? { ...t, status: mappedStatus }
+          : t
+      ),
     }));
   };
 
   const openAdd = () => {
     setEditing(makeEmptyPost());
+    setSyncToTasks(true);
     setModalOpen(true);
   };
 
   const openEdit = (p: ContentPost) => {
     setEditing({ ...p });
+    setSyncToTasks(true);
     setModalOpen(true);
   };
 
@@ -196,16 +207,30 @@ export const ContentPage: React.FC = () => {
       id: editing.id || uid('cp'),
       title: editing.title.trim(),
     };
+    const defaultReviewer = coreReviewers[0]?.fullName || '';
     updateActiveProgram((prev) => {
       const exists = prev.contentPosts.some((p) => p.id === saved.id);
+      const nextPosts = exists
+        ? prev.contentPosts.map((p) => (p.id === saved.id ? saved : p))
+        : [...prev.contentPosts, saved];
+      const nextTasks = syncToTasks
+        ? syncContentPostToTasks(saved, prev.tasks, prev.config.taskSections, defaultReviewer)
+        : prev.tasks;
       return {
         ...prev,
-        contentPosts: exists
-          ? prev.contentPosts.map((p) => (p.id === saved.id ? saved : p))
-          : [...prev.contentPosts, saved],
+        contentPosts: nextPosts,
+        tasks: nextTasks,
       };
     });
-    notify(editing.id ? 'Đã cập nhật bài đăng.' : 'Đã thêm bài đăng mới vào lịch.');
+    notify(
+      syncToTasks
+        ? editing.id
+          ? 'Đã cập nhật bài đăng & đồng bộ sang Task Tracking!'
+          : 'Đã thêm bài đăng & tự tạo task TT/KT trong Task Tracking!'
+        : editing.id
+        ? 'Đã cập nhật bài đăng.'
+        : 'Đã thêm bài đăng mới vào lịch.'
+    );
     setModalOpen(false);
   };
 
@@ -213,8 +238,9 @@ export const ContentPage: React.FC = () => {
     updateActiveProgram((prev) => ({
       ...prev,
       contentPosts: prev.contentPosts.filter((p) => p.id !== id),
+      tasks: prev.tasks.filter((t) => t.sourceContentId !== id),
     }));
-    notify('Đã xóa bài đăng.');
+    notify('Đã xóa bài đăng và task liên kết.');
   };
 
   // Monthly calendar visualizer data
@@ -945,6 +971,16 @@ export const ContentPage: React.FC = () => {
             ))}
           </div>
 
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 text-xs font-semibold text-sky-900">
+            <input
+              type="checkbox"
+              checked={syncToTasks}
+              onChange={(e) => setSyncToTasks(e.target.checked)}
+              className="h-4 w-4 accent-[var(--brand-primary)]"
+            />
+            <span>Tự đồng bộ sang Task Tracking (Caption TT &amp; Ấn phẩm KT)</span>
+          </label>
+
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={secondaryBtnCls} onClick={() => setModalOpen(false)}>
               Hủy
@@ -964,8 +1000,17 @@ export const ContentPage: React.FC = () => {
         defaultSection={config.taskSections[0] || 'Core Team'}
         existingContentCount={contentPosts.length}
         onConfirmContent={(items) => {
-          updateActiveProgram((prev) => ({ ...prev, contentPosts: [...prev.contentPosts, ...items] }));
-          notify(`Đã nhập thành công ${items.length} bài đăng từ CSV!`);
+          const defaultReviewer = coreReviewers[0]?.fullName || '';
+          updateActiveProgram((prev) => ({
+            ...prev,
+            contentPosts: [...prev.contentPosts, ...items],
+            tasks: items.reduce(
+              (acc, item) =>
+                syncContentPostToTasks(item, acc, prev.config.taskSections, defaultReviewer),
+              prev.tasks
+            ),
+          }));
+          notify(`Đã nhập ${items.length} bài đăng & đồng bộ sang Task Tracking!`);
         }}
       />
     </div>
