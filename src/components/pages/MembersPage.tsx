@@ -29,6 +29,7 @@ import {
 } from '../../types/dashboard';
 import { getInitials, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
+import { isOwnerEmail } from '../../lib/admin';
 import { getSupabaseClient } from '../../lib/supabase';
 import { exportMembersCsv } from '../../lib/csv';
 import { ImportCsvModal } from '../ImportCsvModal';
@@ -190,6 +191,47 @@ export const MembersPage: React.FC = () => {
     const resolvedRole: MemberRole = perms.canAssignRoles
       ? editingMember.role
       : prevMember?.role || 'Member';
+
+    const targetEmail = (editingMember.email || prevMember?.email || '').trim().toLowerCase();
+    const userEmail = (user?.email || '').trim().toLowerCase();
+    const isTargetSelf = Boolean(userEmail && targetEmail && targetEmail === userEmail);
+    const isTargetOwner = isOwnerEmail(targetEmail);
+    const prevRole: MemberRole = prevMember?.role || editingMember.role;
+    const roleChanged = Boolean(prevMember && prevRole !== resolvedRole);
+
+    if (perms.canAssignRoles) {
+      if (isTargetSelf && prevMember && prevRole === 'Leader' && resolvedRole !== 'Leader') {
+        setEditingMember((cur) => ({ ...cur, role: prevRole }));
+        notify(
+          isAdmin || isTargetOwner
+            ? 'Ủa tự hủy à sếp =)) Owner bất tử không tự giáng chức được đâu, vẫn phải gánh team tiếp nhé!'
+            : 'Khoan đã bạn ơi, định "tự hủy" trốn deadline à =)) Leader không tự giáng chức được đâu — muốn xuống chức thì nhắn Owner nha!',
+          'error'
+        );
+        return;
+      }
+
+      if (isTargetOwner && resolvedRole !== 'Leader') {
+        setEditingMember((cur) => ({ ...cur, role: 'Leader' }));
+        notify('Á à định đảo chính lật ghế Owner hả =)) Bất khả xâm phạm nhé bạn ơi!', 'error');
+        return;
+      }
+
+      const leaderRoleBlocked =
+        !isAdmin &&
+        (prevMember
+          ? roleChanged && (prevRole === 'Leader' || resolvedRole === 'Leader')
+          : resolvedRole === 'Leader');
+      if (leaderRoleBlocked) {
+        setEditingMember((cur) => ({ ...cur, role: prevMember ? prevRole : 'Member' }));
+        notify(
+          'Bình tĩnh bạn ơi, ghế Leader chỉ có Owner mới phát và thu hồi được thôi nhé =))',
+          'error'
+        );
+        return;
+      }
+    }
+
     const saved: Member = {
       ...editingMember,
       id: editingMember.id || uid('m'),
@@ -219,7 +261,10 @@ export const MembersPage: React.FC = () => {
           })
           .then(({ error }) => {
             if (error) {
-              notify(`Chưa đồng bộ được quyền Cloud: ${error.message}`, 'error');
+              const msg = /Only Owner can assign or change Leader role/i.test(error.message)
+                ? 'Bình tĩnh bạn ơi, ghế Leader chỉ có Owner mới phát và thu hồi được thôi nhé =))'
+                : `Chưa đồng bộ được quyền Cloud: ${error.message}`;
+              notify(msg, 'error');
             }
           });
       }
@@ -227,6 +272,19 @@ export const MembersPage: React.FC = () => {
   };
 
   const deleteMember = (id: string) => {
+    const target = members.find((m) => m.id === id);
+    if (target && isOwnerEmail(target.email)) {
+      notify('Định xóa sổ Owner khỏi team luôn hả =)) Không có cửa đâu nhé!', 'error');
+      return;
+    }
+    if (
+      target &&
+      user?.email &&
+      target.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+    ) {
+      notify('Bình tĩnh nào, không được tự kích mình khỏi team đâu bạn ơi =))', 'error');
+      return;
+    }
     updateActiveProgram((prev) => ({
       ...prev,
       members: prev.members.filter((m) => m.id !== id),
