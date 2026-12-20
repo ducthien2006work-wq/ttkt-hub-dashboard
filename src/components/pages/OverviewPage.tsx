@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   CalendarDays,
   CheckCircle2,
   CheckSquare,
@@ -18,6 +19,7 @@ import { ModuleKey } from '../../types/dashboard';
 import { formatDayMonth, formatVND, getDeadlineMeta } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
 import { Badge, StatCard } from '../ui/Modal';
+import { DonutChart, TrendAreaChart } from '../ui/Charts';
 
 export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = ({
   onNavigate,
@@ -25,6 +27,7 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
   const { user, activeProgram, notify, updateActiveProgram } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { config, members, tasks, contentPosts, expenses } = activeProgram;
+  const [secondaryDonutMode, setSecondaryDonutMode] = useState<'content' | 'budget'>('content');
 
   const stats = useMemo(() => {
     const doneTasks = tasks.filter((t) => t.status === 'Done').length;
@@ -134,6 +137,93 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
 
   const maxWorkload = Math.max(1, ...workload.map((w) => w.active + w.done));
 
+  // Chart datasets
+  const taskStatusSegments = useMemo(
+    () => [
+      { label: 'Nhận task', value: tasks.filter((t) => t.status === 'Nhận task').length, color: '#94A3B8' },
+      { label: 'Đang làm', value: tasks.filter((t) => t.status === 'Đang làm').length, color: '#3B82F6' },
+      { label: 'Chờ duyệt', value: tasks.filter((t) => t.status === 'Chờ duyệt').length, color: '#F59E0B' },
+      { label: 'Đã sửa', value: tasks.filter((t) => t.status === 'Đã sửa theo feedback').length, color: '#8B5CF6' },
+      { label: 'Done', value: tasks.filter((t) => t.status === 'Done').length, color: '#10B981' },
+    ],
+    [tasks]
+  );
+
+  const taskDonePct = tasks.length > 0 ? Math.round((stats.doneTasks / tasks.length) * 100) : 0;
+
+  const contentSegments = useMemo(() => {
+    const active = contentPosts.filter((p) => !p.isCanceled);
+    const onAir = active.filter((p) => p.isOnAir).length;
+    const approved = active.filter((p) => !p.isOnAir && p.approvedToPost).length;
+    const submitted = active.filter((p) => !p.isOnAir && !p.approvedToPost && p.submittedToLead).length;
+    const draft = Math.max(0, active.length - onAir - approved - submitted);
+    return [
+      { label: 'On-Air', value: onAir, color: '#10B981' },
+      { label: 'Đã duyệt đăng', value: approved, color: '#0EA5E9' },
+      { label: 'Chờ duyệt', value: submitted, color: '#F59E0B' },
+      { label: 'Đang sản xuất', value: draft, color: '#6366F1' },
+    ];
+  }, [contentPosts]);
+
+  const onAirPct =
+    stats.activePostsCount > 0 ? Math.round((stats.onAirPosts / stats.activePostsCount) * 100) : 0;
+
+  const budgetSegments = useMemo(() => {
+    const paid = expenses
+      .filter((e) => e.status === 'Đã giải ngân')
+      .reduce((s, e) => s + e.quantity * e.unitPrice, 0);
+    const pending = stats.pendingRefund;
+    const spent = paid + pending;
+    if (config.budget > 0 && spent > config.budget) {
+      return [
+        { label: 'Đã giải ngân', value: paid, color: '#10B981' },
+        { label: 'Chờ giải ngân', value: pending, color: '#F59E0B' },
+        { label: 'Vượt dự toán', value: spent - config.budget, color: '#F43F5E' },
+      ];
+    }
+    return [
+      { label: 'Đã giải ngân', value: paid, color: '#10B981' },
+      { label: 'Chờ giải ngân', value: pending, color: '#F59E0B' },
+      { label: 'Còn lại', value: Math.max(0, config.budget - spent), color: '#E2E8F0' },
+    ];
+  }, [config.budget, expenses, stats.pendingRefund]);
+
+  const budgetPct = config.budget > 0 ? Math.min(999, Math.round((stats.spent / config.budget) * 100)) : 0;
+
+  const timelinePoints = useMemo(() => {
+    const map = new Map<string, { task: number; content: number }>();
+    tasks.forEach((t) => {
+      if (!t.deadlineFinal) return;
+      const entry = map.get(t.deadlineFinal) || { task: 0, content: 0 };
+      entry.task += 1;
+      map.set(t.deadlineFinal, entry);
+    });
+    contentPosts.forEach((p) => {
+      if (p.isCanceled || !p.onAirDate) return;
+      const entry = map.get(p.onAirDate) || { task: 0, content: 0 };
+      entry.content += 1;
+      map.set(p.onAirDate, entry);
+    });
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, 10)
+      .map(([dateStr, v]) => ({
+        label: formatDayMonth(dateStr),
+        value: v.task,
+        secondary: v.content,
+      }));
+  }, [tasks, contentPosts]);
+
+  const overviewSwatches = useMemo(() => {
+    if (config.brandPalette && config.brandPalette.length > 0) {
+      return config.brandPalette.slice(0, 4);
+    }
+    return [
+      { id: 'p', label: 'Chính', hex: config.primaryColor },
+      { id: 'a', label: 'Phụ', hex: config.accentColor },
+    ];
+  }, [config.accentColor, config.brandPalette, config.primaryColor]);
+
   const approvePost = (postId: string) => {
     updateActiveProgram((prev) => ({
       ...prev,
@@ -232,6 +322,84 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
           icon={<Wallet className="h-5 w-5" />}
           tone="amber"
         />
+      </div>
+
+      {/* Analytics Charts Strip */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-4 w-4 brand-text" />
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">
+            Biểu đồ phân tích
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Phân bổ Task theo trạng thái</h3>
+            <DonutChart
+              segments={taskStatusSegments}
+              centerValue={`${taskDonePct}%`}
+              centerLabel="Hoàn thành"
+              size={140}
+              emptyText="Chưa có task nào"
+            />
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                {secondaryDonutMode === 'content' ? 'Tiến độ Content' : 'Cơ cấu Ngân sách'}
+              </h3>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSecondaryDonutMode('content')}
+                  className={`rounded-md px-2 py-1 cursor-pointer ${
+                    secondaryDonutMode === 'content' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  Content
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSecondaryDonutMode('budget')}
+                  className={`rounded-md px-2 py-1 cursor-pointer ${
+                    secondaryDonutMode === 'budget' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  Ngân sách
+                </button>
+              </div>
+            </div>
+            {secondaryDonutMode === 'content' ? (
+              <DonutChart
+                segments={contentSegments}
+                centerValue={`${onAirPct}%`}
+                centerLabel="On-Air"
+                size={140}
+                emptyText="Chưa có bài đăng nào"
+              />
+            ) : (
+              <DonutChart
+                segments={budgetSegments}
+                centerValue={`${budgetPct}%`}
+                centerLabel="Đã dùng"
+                size={140}
+                emptyText="Chưa có ngân sách / thực chi"
+                formatValue={(v) => formatVND(v)}
+              />
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Mật độ Deadline &amp; Lịch đăng</h3>
+            <TrendAreaChart
+              points={timelinePoints}
+              primaryLabel="Task"
+              secondaryLabel="Content"
+              emptyText="Thêm deadline Task hoặc lịch On-Air để xem xu hướng"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Main 2-column grid */}
@@ -345,31 +513,26 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
 
           <div>
             <p className="mb-2 text-xs font-semibold text-slate-500">Bảng màu chương trình</p>
-            <div className="flex gap-2">
-              <div className="flex-1 rounded-xl border border-slate-200 p-2 flex items-center gap-2">
-                <span
-                  className="h-7 w-7 rounded-lg shrink-0 shadow-xs"
-                  style={{ backgroundColor: config.primaryColor }}
-                />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold text-slate-400">Chính</p>
-                  <p className="truncate font-mono text-xs font-bold text-slate-800">
-                    {config.primaryColor}
-                  </p>
-                </div>
-              </div>
-              <div className="flex-1 rounded-xl border border-slate-200 p-2 flex items-center gap-2">
-                <span
-                  className="h-7 w-7 rounded-lg shrink-0 shadow-xs"
-                  style={{ backgroundColor: config.accentColor }}
-                />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold text-slate-400">Phụ</p>
-                  <p className="truncate font-mono text-xs font-bold text-slate-800">
-                    {config.accentColor}
-                  </p>
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              {overviewSwatches.map((sw) => (
+                <button
+                  key={sw.id}
+                  type="button"
+                  onClick={() => onNavigate('guidelines')}
+                  className="rounded-xl border border-slate-200 p-2 flex items-center gap-2 text-left transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+                >
+                  <span
+                    className="h-7 w-7 rounded-lg shrink-0 border border-black/5 shadow-xs"
+                    style={{ backgroundColor: sw.hex }}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-[10px] font-semibold text-slate-400">{sw.label}</p>
+                    <p className="truncate font-mono text-xs font-bold text-slate-800">
+                      {sw.hex.toUpperCase()}
+                    </p>
+                  </div>
+                </button>
+              ))}
             </div>
           </div>
 

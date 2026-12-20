@@ -24,6 +24,7 @@ import {
   primaryBtnCls,
   secondaryBtnCls,
 } from '../ui/Modal';
+import { GroupedBarChart } from '../ui/Charts';
 
 export const SeedingPage: React.FC = () => {
   const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
@@ -32,6 +33,7 @@ export const SeedingPage: React.FC = () => {
 
   const [subTab, setSubTab] = useState<'phases' | 'posts'>('phases');
   const [activePhaseId, setActivePhaseId] = useState<string>(seedingPhases[0]?.id || '');
+  const [postChartMode, setPostChartMode] = useState<'breakdown' | 'total'>('breakdown');
 
   const [phaseModalOpen, setPhaseModalOpen] = useState(false);
   const [newPhase, setNewPhase] = useState({
@@ -323,6 +325,37 @@ export const SeedingPage: React.FC = () => {
               />
             </div>
 
+            {activePhase.teams.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">Fanpage Follow: Thực tế vs KPI</h3>
+                  <GroupedBarChart
+                    height={210}
+                    items={activePhase.teams.map((t) => ({
+                      label: t.teamName,
+                      values: [
+                        { series: 'Thực tế', value: t.fanpageActual, color: '#0EA5E9' },
+                        { series: 'KPI', value: t.memberCount * activePhase.fanpagePerMember, color: '#CBD5E1' },
+                      ],
+                    }))}
+                  />
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">TikTok Follow: Thực tế vs KPI</h3>
+                  <GroupedBarChart
+                    height={210}
+                    items={activePhase.teams.map((t) => ({
+                      label: t.teamName,
+                      values: [
+                        { series: 'Thực tế', value: t.tiktokActual, color: '#10B981' },
+                        { series: 'KPI', value: t.memberCount * activePhase.tiktokPerMember, color: '#CBD5E1' },
+                      ],
+                    }))}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Team Tracking Table */}
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
               <table className="w-full min-w-[780px] text-left text-sm">
@@ -421,7 +454,61 @@ export const SeedingPage: React.FC = () => {
           </div>
         )
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="space-y-5">
+          {seedingPosts.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Biểu đồ tương tác bài đăng</h3>
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPostChartMode('breakdown')}
+                    className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                      postChartMode === 'breakdown' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Like / Cmt / Share
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPostChartMode('total')}
+                    className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                      postChartMode === 'total' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Tổng vs KPI
+                  </button>
+                </div>
+              </div>
+              <GroupedBarChart
+                height={230}
+                items={seedingPosts.slice(0, 8).map((sp) => ({
+                  label: sp.postTitle,
+                  values:
+                    postChartMode === 'breakdown'
+                      ? [
+                          { series: 'Like', value: sp.likes, color: '#F43F5E' },
+                          { series: 'Comment', value: sp.comments, color: '#0EA5E9' },
+                          { series: 'Share', value: sp.shares, color: '#10B981' },
+                        ]
+                      : [
+                          {
+                            series: 'Tổng tương tác',
+                            value: sp.likes + sp.comments + sp.shares,
+                            color: '#6366F1',
+                          },
+                          {
+                            series: 'KPI mục tiêu',
+                            value: sp.targetLikes + sp.targetComments + sp.targetShares,
+                            color: '#CBD5E1',
+                          },
+                        ],
+                }))}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {seedingPosts.length === 0 ? (
             <div className="md:col-span-2">
               <EmptyState
@@ -508,6 +595,7 @@ export const SeedingPage: React.FC = () => {
               </div>
             ))
           )}
+          </div>
         </div>
       )}
 

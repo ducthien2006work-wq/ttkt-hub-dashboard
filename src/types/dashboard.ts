@@ -51,6 +51,20 @@ export type AssetCategory =
   | 'Kỹ thuật & LED'
   | 'Tài liệu chung';
 
+export interface BrandColorSwatch {
+  id: string;
+  label: string;
+  hex: string;
+  usage?: string;
+}
+
+export interface AvoidedColorPair {
+  id: string;
+  label: string;
+  c1: string;
+  c2: string;
+}
+
 export interface ProgramConfig {
   id: string;
   name: string;
@@ -61,6 +75,8 @@ export interface ProgramConfig {
   budget: number;
   primaryColor: string;
   accentColor: string;
+  brandPalette?: BrandColorSwatch[];
+  avoidedColorPairs?: AvoidedColorPair[];
   eventDate?: string;
   hashtag?: string;
   externalTeams: string[];

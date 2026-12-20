@@ -23,6 +23,7 @@ import {
   primaryBtnCls,
   secondaryBtnCls,
 } from '../ui/Modal';
+import { DonutChart, HorizontalBarChart } from '../ui/Charts';
 
 export const FinancePage: React.FC = () => {
   const { user, activeProgram, updateActiveProgram, notify } = useWorkspace();
@@ -184,20 +185,51 @@ export const FinancePage: React.FC = () => {
         />
       </div>
 
-      {/* Budget Progress Bar */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="mb-2 flex items-center justify-between text-xs font-bold">
-          <span className="text-slate-700">Mức sử dụng ngân sách</span>
-          <span className={totals.spent > config.budget && config.budget > 0 ? 'text-rose-600' : 'brand-text'}>
-            {formatVND(totals.spent)} / {formatVND(config.budget)} ({totals.pct}%)
-          </span>
+      {/* Finance Analytics Charts */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">Cơ cấu Ngân sách</h3>
+            <span className={`text-xs font-bold ${totals.spent > config.budget && config.budget > 0 ? 'text-rose-600' : 'brand-text'}`}>
+              {formatVND(totals.spent)} / {formatVND(config.budget)}
+            </span>
+          </div>
+          <DonutChart
+            size={146}
+            centerValue={`${totals.pct}%`}
+            centerLabel="Đã sử dụng"
+            emptyText="Nhập ngân sách hoặc khoản chi để xem cơ cấu"
+            formatValue={(v) => formatVND(v)}
+            segments={
+              config.budget > 0 && totals.spent > config.budget
+                ? [
+                    { label: 'Đã giải ngân', value: totals.paid, color: '#10B981' },
+                    { label: 'Chờ giải ngân', value: totals.pending, color: '#F59E0B' },
+                    { label: 'Vượt ngân sách', value: totals.spent - config.budget, color: '#F43F5E' },
+                  ]
+                : [
+                    { label: 'Đã giải ngân', value: totals.paid, color: '#10B981' },
+                    { label: 'Chờ giải ngân', value: totals.pending, color: '#F59E0B' },
+                    { label: 'Còn lại', value: Math.max(0, config.budget - totals.spent), color: '#CBD5E1' },
+                  ]
+            }
+          />
         </div>
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-          <div
-            className={`h-full transition-all ${
-              totals.spent > config.budget && config.budget > 0 ? 'bg-rose-500' : 'brand-bg'
-            }`}
-            style={{ width: `${totals.pct}%` }}
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+          <h3 className="text-sm font-bold text-slate-900">Thực chi theo người ứng tiền</h3>
+          <HorizontalBarChart
+            emptyText="Chưa có khoản thực chi nào"
+            formatValue={(v) => formatVND(v)}
+            items={byPayer.slice(0, 6).map((p) => ({
+              label: p.name,
+              sublabel: `${p.count} khoản`,
+              totalLabel: formatVND(p.total),
+              segments: [
+                { label: 'Đã giải ngân', value: Math.max(0, p.total - p.pending), color: '#10B981' },
+                { label: 'Chờ giải ngân', value: p.pending, color: '#F59E0B' },
+              ],
+            }))}
           />
         </div>
       </div>

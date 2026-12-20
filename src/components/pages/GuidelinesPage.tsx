@@ -14,7 +14,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { GuidelineItem, GuidelineLevel, GuidelineTab } from '../../types/dashboard';
+import {
+  AvoidedColorPair,
+  BrandColorSwatch,
+  GuidelineItem,
+  GuidelineLevel,
+  GuidelineTab,
+} from '../../types/dashboard';
 import { interpolateRuleText, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
 import {
@@ -65,6 +71,102 @@ export const GuidelinesPage: React.FC = () => {
   const [tab, setTab] = useState<GuidelineTab>('work_rules');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<GuidelineItem>(emptyRule('work_rules'));
+
+  const [paletteModalOpen, setPaletteModalOpen] = useState(false);
+  const [draftPalette, setDraftPalette] = useState<BrandColorSwatch[]>([]);
+  const [avoidedModalOpen, setAvoidedModalOpen] = useState(false);
+  const [draftAvoided, setDraftAvoided] = useState<AvoidedColorPair[]>([]);
+
+  const resolvedPalette: BrandColorSwatch[] = useMemo(() => {
+    if (config.brandPalette && config.brandPalette.length > 0) return config.brandPalette;
+    return [
+      { id: 'sw-primary', label: 'Màu chính', hex: config.primaryColor || '#D92D20', usage: 'Chủ đạo' },
+      { id: 'sw-accent', label: 'Màu phụ / Accent', hex: config.accentColor || '#F97316', usage: 'Nhấn' },
+      { id: 'sw-white', label: 'Trắng nền', hex: '#FFFFFF', usage: 'Nền sáng' },
+      { id: 'sw-gray', label: 'Xám nhạt', hex: '#F1F5F9', usage: 'Khung phụ' },
+    ];
+  }, [config.accentColor, config.brandPalette, config.primaryColor]);
+
+  const resolvedAvoided: AvoidedColorPair[] = useMemo(() => {
+    if (Array.isArray(config.avoidedColorPairs)) return config.avoidedColorPairs;
+    return [
+      { id: 'av-1', label: 'Trắng – Đen', c1: '#FFFFFF', c2: '#0F172A' },
+      { id: 'av-2', label: 'Trắng – Tím', c1: '#FFFFFF', c2: '#7C3AED' },
+      { id: 'av-3', label: 'Đỏ – Vàng', c1: '#DC2626', c2: '#FACC15' },
+    ];
+  }, [config.avoidedColorPairs]);
+
+  const normalizeHex = (raw: string, fallback = '#D92D20') => {
+    const cleaned = raw.trim().toUpperCase();
+    if (/^#[0-9A-F]{6}$/.test(cleaned)) return cleaned;
+    if (/^[0-9A-F]{6}$/.test(cleaned)) return `#${cleaned}`;
+    if (/^#([0-9A-F]{3})$/.test(cleaned)) {
+      const s = cleaned.slice(1);
+      return `#${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}`;
+    }
+    return fallback;
+  };
+
+  const copyHex = (hex: string) => {
+    const up = hex.toUpperCase();
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(up).catch(() => undefined);
+    }
+    notify(`Đã copy mã màu ${up}`);
+  };
+
+  const openPaletteEditor = () => {
+    setDraftPalette(resolvedPalette.map((s) => ({ ...s })));
+    setPaletteModalOpen(true);
+  };
+
+  const savePalette = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draftPalette
+      .map((sw, idx) => ({
+        id: sw.id || uid('sw'),
+        label: sw.label.trim() || `Màu ${idx + 1}`,
+        hex: normalizeHex(sw.hex, idx === 0 ? config.primaryColor : '#64748B'),
+        usage: sw.usage?.trim() || '',
+      }))
+      .filter(Boolean);
+    if (cleaned.length === 0) return;
+    updateActiveProgram((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        brandPalette: cleaned,
+        primaryColor: cleaned[0]?.hex || prev.config.primaryColor,
+        accentColor: cleaned[1]?.hex || prev.config.accentColor,
+      },
+    }));
+    setPaletteModalOpen(false);
+    notify('Đã cập nhật bảng màu chương trình!');
+  };
+
+  const openAvoidedEditor = () => {
+    setDraftAvoided(resolvedAvoided.map((p) => ({ ...p })));
+    setAvoidedModalOpen(true);
+  };
+
+  const saveAvoided = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draftAvoided.map((p, idx) => ({
+      id: p.id || uid('av'),
+      label: p.label.trim() || `Cặp ${idx + 1}`,
+      c1: normalizeHex(p.c1, '#FFFFFF'),
+      c2: normalizeHex(p.c2, '#0F172A'),
+    }));
+    updateActiveProgram((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        avoidedColorPairs: cleaned,
+      },
+    }));
+    setAvoidedModalOpen(false);
+    notify('Đã cập nhật cặp màu cần tránh!');
+  };
 
   const items = useMemo(() => guidelines.filter((g) => g.tab === tab), [guidelines, tab]);
 
@@ -170,53 +272,79 @@ export const GuidelinesPage: React.FC = () => {
       {tab === 'design' && (
         <div className="mb-5 grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-900">Bảng màu ({config.code})</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Bảng màu ({config.code})</h3>
+              {perms.canEditGuidelines && (
+                <button
+                  type="button"
+                  onClick={openPaletteEditor}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer"
+                >
+                  <Pencil className="h-3 w-3" /> Sửa bảng màu
+                </button>
+              )}
+            </div>
             <div className="mt-4 flex flex-wrap gap-3">
-              {[
-                { label: 'Màu chính', hex: config.primaryColor },
-                { label: 'Màu phụ / Accent', hex: config.accentColor },
-                { label: 'Trắng nền', hex: '#FFFFFF' },
-                { label: 'Xám nhạt', hex: '#F1F5F9' },
-              ].map((sw) => (
-                <div key={sw.label} className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 pr-3">
+              {resolvedPalette.map((sw) => (
+                <button
+                  key={sw.id}
+                  type="button"
+                  onClick={() => copyHex(sw.hex)}
+                  title="Nhấn để copy mã màu"
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 pr-3 text-left transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+                >
                   <div
-                    className="h-9 w-9 rounded-lg border border-slate-200 shadow-inner"
+                    className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 shadow-inner"
                     style={{ backgroundColor: sw.hex }}
                   />
                   <div>
                     <p className="text-xs font-bold text-slate-800">{sw.label}</p>
-                    <p className="font-mono text-[11px] text-slate-500">{sw.hex}</p>
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {sw.hex.toUpperCase()}
+                      {sw.usage ? ` · ${sw.usage}` : ''}
+                    </p>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
 
           <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-5">
-            <h3 className="text-sm font-bold text-rose-800">Cặp màu cần tránh</h3>
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              {[
-                { label: 'Trắng – Đen', c1: '#FFFFFF', c2: '#0F172A' },
-                { label: 'Trắng – Tím', c1: '#FFFFFF', c2: '#7C3AED' },
-                { label: 'Đỏ – Vàng', c1: '#DC2626', c2: '#FACC15' },
-              ].map((pair) => (
-                <div
-                  key={pair.label}
-                  className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700"
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-rose-800">Cặp màu cần tránh</h3>
+              {perms.canEditGuidelines && (
+                <button
+                  type="button"
+                  onClick={openAvoidedEditor}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-rose-700 transition hover:bg-rose-100 cursor-pointer"
                 >
-                  <span className="flex -space-x-1">
-                    <span
-                      className="h-4 w-4 rounded-full border border-slate-300"
-                      style={{ backgroundColor: pair.c1 }}
-                    />
-                    <span
-                      className="h-4 w-4 rounded-full border border-slate-300"
-                      style={{ backgroundColor: pair.c2 }}
-                    />
-                  </span>
-                  <span className="line-through">{pair.label}</span>
-                </div>
-              ))}
+                  <Pencil className="h-3 w-3" /> Sửa
+                </button>
+              )}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              {resolvedAvoided.length === 0 ? (
+                <p className="text-xs text-rose-600/80">Chưa khai báo cặp màu cần tránh.</p>
+              ) : (
+                resolvedAvoided.map((pair) => (
+                  <div
+                    key={pair.id}
+                    className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700"
+                  >
+                    <span className="flex -space-x-1">
+                      <span
+                        className="h-4 w-4 rounded-full border border-slate-300"
+                        style={{ backgroundColor: pair.c1 }}
+                      />
+                      <span
+                        className="h-4 w-4 rounded-full border border-slate-300"
+                        style={{ backgroundColor: pair.c2 }}
+                      />
+                    </span>
+                    <span className="line-through">{pair.label}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -393,6 +521,181 @@ export const GuidelinesPage: React.FC = () => {
             <button type="submit" className={primaryBtnCls}>
               Lưu
             </button>
+          </div>
+        </form>
+      </Modal>
+      {/* Palette Editor Modal */}
+      <Modal
+        open={paletteModalOpen}
+        onClose={() => setPaletteModalOpen(false)}
+        title={`Sửa bảng màu (${config.code})`}
+        subtitle="Màu đầu tiên & thứ hai sẽ tự đồng bộ làm Màu chính / Màu phụ toàn web."
+        size="lg"
+      >
+        <form onSubmit={savePalette} className="space-y-3">
+          {draftPalette.map((sw, idx) => (
+            <div
+              key={sw.id}
+              className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-12 sm:items-center"
+            >
+              <div className="flex items-center gap-2 sm:col-span-3">
+                <input
+                  type="color"
+                  value={/^#[0-9A-Fa-f]{6}$/.test(sw.hex) ? sw.hex : '#D92D20'}
+                  onChange={(e) => {
+                    const next = [...draftPalette];
+                    next[idx] = { ...sw, hex: e.target.value.toUpperCase() };
+                    setDraftPalette(next);
+                  }}
+                  className="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5"
+                />
+                <input
+                  className={`${inputCls} font-mono text-xs`}
+                  value={sw.hex}
+                  onChange={(e) => {
+                    const next = [...draftPalette];
+                    next[idx] = { ...sw, hex: e.target.value };
+                    setDraftPalette(next);
+                  }}
+                  placeholder="#D92D20"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <input
+                  className={inputCls}
+                  value={sw.label}
+                  onChange={(e) => {
+                    const next = [...draftPalette];
+                    next[idx] = { ...sw, label: e.target.value };
+                    setDraftPalette(next);
+                  }}
+                  placeholder={idx === 0 ? 'Màu chính' : idx === 1 ? 'Màu phụ' : 'Tên màu'}
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <input
+                  className={inputCls}
+                  value={sw.usage || ''}
+                  onChange={(e) => {
+                    const next = [...draftPalette];
+                    next[idx] = { ...sw, usage: e.target.value };
+                    setDraftPalette(next);
+                  }}
+                  placeholder="Ghi chú (VD: Nền, Chữ, CTA...)"
+                />
+              </div>
+              <div className="flex justify-end sm:col-span-1">
+                <button
+                  type="button"
+                  disabled={draftPalette.length <= 2}
+                  onClick={() => setDraftPalette(draftPalette.filter((_, i) => i !== idx))}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 cursor-pointer"
+                  title="Xóa màu"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                setDraftPalette([
+                  ...draftPalette,
+                  { id: uid('sw'), label: `Màu ${draftPalette.length + 1}`, hex: '#0EA5E9', usage: '' },
+                ])
+              }
+              className={secondaryBtnCls}
+            >
+              <Plus className="h-4 w-4" /> Thêm màu
+            </button>
+            <div className="flex gap-2">
+              <button type="button" className={secondaryBtnCls} onClick={() => setPaletteModalOpen(false)}>
+                Hủy
+              </button>
+              <button type="submit" className={primaryBtnCls}>
+                Lưu bảng màu
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Avoided Color Pairs Editor Modal */}
+      <Modal
+        open={avoidedModalOpen}
+        onClose={() => setAvoidedModalOpen(false)}
+        title="Sửa cặp màu cần tránh"
+      >
+        <form onSubmit={saveAvoided} className="space-y-3">
+          {draftAvoided.map((pair, idx) => (
+            <div
+              key={pair.id}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/40 p-2.5"
+            >
+              <input
+                type="color"
+                value={/^#[0-9A-Fa-f]{6}$/.test(pair.c1) ? pair.c1 : '#FFFFFF'}
+                onChange={(e) => {
+                  const next = [...draftAvoided];
+                  next[idx] = { ...pair, c1: e.target.value.toUpperCase() };
+                  setDraftAvoided(next);
+                }}
+                className="h-9 w-10 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5"
+              />
+              <input
+                type="color"
+                value={/^#[0-9A-Fa-f]{6}$/.test(pair.c2) ? pair.c2 : '#0F172A'}
+                onChange={(e) => {
+                  const next = [...draftAvoided];
+                  next[idx] = { ...pair, c2: e.target.value.toUpperCase() };
+                  setDraftAvoided(next);
+                }}
+                className="h-9 w-10 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5"
+              />
+              <input
+                className={`${inputCls} min-w-[140px] flex-1`}
+                value={pair.label}
+                onChange={(e) => {
+                  const next = [...draftAvoided];
+                  next[idx] = { ...pair, label: e.target.value };
+                  setDraftAvoided(next);
+                }}
+                placeholder="VD: Đỏ – Vàng"
+              />
+              <button
+                type="button"
+                onClick={() => setDraftAvoided(draftAvoided.filter((_, i) => i !== idx))}
+                className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-100 hover:text-rose-700 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                setDraftAvoided([
+                  ...draftAvoided,
+                  { id: uid('av'), label: 'Cặp mới', c1: '#FFFFFF', c2: '#EF4444' },
+                ])
+              }
+              className={secondaryBtnCls}
+            >
+              <Plus className="h-4 w-4" /> Thêm cặp màu
+            </button>
+            <div className="flex gap-2">
+              <button type="button" className={secondaryBtnCls} onClick={() => setAvoidedModalOpen(false)}>
+                Hủy
+              </button>
+              <button type="submit" className={primaryBtnCls}>
+                Lưu
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
