@@ -22,6 +22,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { ContentPost, ContentTrackStatus } from '../../types/dashboard';
 import {
   formatDayMonth,
+  formatShortDate,
   parseLocalDate,
   safeUrl,
   subtractDays,
@@ -31,6 +32,8 @@ import {
 import {
   collectRecipientEmails,
   findMemberByName,
+  getNotificationSettings,
+  isUserMatchingPic,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { mapContentStatusToTaskStatus, syncContentPostToTasks } from '../../lib/contentTaskSync';
@@ -61,7 +64,28 @@ export const ContentPage: React.FC = () => {
   const { user, activeProgram, updateActiveProgram, pushNotification, coreReviewers, notify } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
   const { contentPosts, members, config } = activeProgram;
+  const notifSettings = getNotificationSettings(config);
   const [importOpen, setImportOpen] = useState(false);
+
+  const canChangeTrackStatus = (
+    post: Pick<ContentPost, 'ttPic' | 'ktPic'>,
+    track: 'tt' | 'kt'
+  ): boolean => {
+    if (!perms.canContribute) return false;
+    if (perms.isLeader) return true;
+    const pic = (track === 'tt' ? post.ttPic : post.ktPic).trim();
+    if (!pic) return perms.isCore;
+    return isUserMatchingPic(user, members, pic);
+  };
+
+  const canEditPost = (post: Pick<ContentPost, 'ttPic' | 'ktPic'>): boolean => {
+    if (!perms.canContribute) return false;
+    if (perms.isCore) return true;
+    return (
+      isUserMatchingPic(user, members, post.ttPic) ||
+      isUserMatchingPic(user, members, post.ktPic)
+    );
+  };
 
   const [viewMode, setViewMode] = useState<'table' | 'calendar' | 'approval'>('table');
   const [search, setSearch] = useState('');
@@ -177,7 +201,13 @@ export const ContentPage: React.FC = () => {
     field: 'ttStatus' | 'ktStatus',
     val: ContentTrackStatus
   ) => {
+    const target = contentPosts.find((p) => p.id === id);
+    if (!target) return;
     const track: 'tt' | 'kt' = field === 'ttStatus' ? 'tt' : 'kt';
+    if (!canChangeTrackStatus(target, track)) {
+      notify('Chỉ P.I.C phụ trách luồng này (hoặc Leader) mới được đổi trạng thái.', 'error');
+      return;
+    }
     const mappedStatus = mapContentStatusToTaskStatus(val);
     updateActiveProgram((prev) => ({
       ...prev,
@@ -188,6 +218,48 @@ export const ContentPage: React.FC = () => {
           : t
       ),
     }));
+
+    if (
+      (val === 'Chờ duyệt' || val === 'Đã sửa theo feedback') &&
+      target[field] !== val &&
+      notifSettings.notifyOnSubmit
+    ) {
+      const main = coreReviewers[0];
+      const ccEmails = coreReviewers
+        .slice(1)
+        .map((r) => r.email)
+        .filter((e) => e && e.includes('@'));
+      const trackLabel = track === 'tt' ? 'Caption (TT)' : 'Ấn phẩm (KT)';
+      const picName = track === 'tt' ? target.ttPic : target.ktPic;
+      const subject = `[${config.code}] Cần duyệt ${trackLabel}: ${target.code} – ${target.title}`;
+      const body = [
+        `Xin chào ${main?.fullName || 'Leader / Vice-Leader'},`,
+        ``,
+        `${user?.name || picName || 'Member'} vừa chuyển luồng ${trackLabel} của bài "${target.title}" (${target.code}) sang "${val}".`,
+        `• Kênh: ${target.platform} · On-Air: ${formatDayMonth(target.onAirDate)}`,
+        track === 'tt' && target.ttCaptionLink ? `• Link Caption: ${target.ttCaptionLink}` : '',
+        track === 'kt' && target.ktAssetLink ? `• Link Ấn phẩm: ${target.ktAssetLink}` : '',
+        ``,
+        `Vui lòng kiểm tra và feedback trong vòng 24h theo quy chế TTKT nhé!`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      void pushNotification({
+        type: 'task_submitted',
+        title: subject,
+        message: `${user?.name || picName || 'Member'}: ${trackLabel} → "${val}"`,
+        recipientName: main?.fullName || 'Leader / Vice-Leader',
+        recipientEmail: main?.email || '',
+        ccEmails,
+        actorName: user?.name || picName || 'Member',
+        relatedId: target.id,
+        targetTab: 'content',
+        emailSubject: subject,
+        emailBody: body,
+      });
+      notify('Đã báo Leader/Vice kiểm tra!', 'info');
+    }
   };
 
   const openAdd = () => {
@@ -197,19 +269,40 @@ export const ContentPage: React.FC = () => {
   };
 
   const openEdit = (p: ContentPost) => {
+    if (!canEditPost(p)) {
+      notify('Bạn chỉ được chỉnh sửa bài đăng có luồng mình phụ trách.', 'error');
+      return;
+    }
     setEditing({ ...p });
     setSyncToTasks(true);
     setModalOpen(true);
   };
 
-  const savePost = (e: React.FormEvent) => {
+  const savePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing.title.trim()) return;
+    const prevPost = editing.id ? contentPosts.find((p) => p.id === editing.id) : undefined;
+    if (prevPost && !canEditPost(prevPost)) {
+      notify('Bạn chỉ được chỉnh sửa bài đăng có luồng mình phụ trách.', 'error');
+      return;
+    }
+
     const saved: ContentPost = {
       ...editing,
       id: editing.id || uid('cp'),
       title: editing.title.trim(),
+      ttPic: editing.ttPic.trim(),
+      ktPic: editing.ktPic.trim(),
+      ttStatus:
+        prevPost && prevPost.ttStatus !== editing.ttStatus && !canChangeTrackStatus(prevPost, 'tt')
+          ? prevPost.ttStatus
+          : editing.ttStatus,
+      ktStatus:
+        prevPost && prevPost.ktStatus !== editing.ktStatus && !canChangeTrackStatus(prevPost, 'kt')
+          ? prevPost.ktStatus
+          : editing.ktStatus,
     };
+
     const defaultReviewer = coreReviewers[0]?.fullName || '';
     updateActiveProgram((prev) => {
       const exists = prev.contentPosts.some((p) => p.id === saved.id);
@@ -225,6 +318,87 @@ export const ContentPage: React.FC = () => {
         tasks: nextTasks,
       };
     });
+
+    setModalOpen(false);
+
+    const ttAssigned =
+      notifSettings.notifyOnAssign &&
+      Boolean(saved.ttPic) &&
+      (!prevPost || prevPost.ttPic.trim().toLowerCase() !== saved.ttPic.toLowerCase());
+    const ktAssigned =
+      notifSettings.notifyOnAssign &&
+      Boolean(saved.ktPic) &&
+      (!prevPost || prevPost.ktPic.trim().toLowerCase() !== saved.ktPic.toLowerCase());
+
+    const sendContentAssignEmail = async (picName: string, track: 'tt' | 'kt') => {
+      const m = findMemberByName(members, picName) || findMemberByName(coreReviewers, picName);
+      const { primary, backup } = collectRecipientEmails(m);
+      const trackLabel = track === 'tt' ? 'Caption (TT)' : 'Ấn phẩm (KT)';
+      const deadline = track === 'tt' ? saved.ttDeadline : saved.ktDeadline;
+      const subject = `[${config.code}] Bạn được giao task ${trackLabel}: ${saved.code} – ${saved.title}`;
+      const body = [
+        `Xin chào ${picName},`,
+        ``,
+        `Bạn vừa được giao phụ trách ${trackLabel} trong chương trình ${config.name}:`,
+        `• Bài đăng: ${saved.code} – ${saved.title}`,
+        `• Kênh: ${saved.platform}`,
+        `• Ngày On-Air dự kiến: ${saved.onAirDate ? formatShortDate(saved.onAirDate) : 'Chưa đặt'}`,
+        `• Deadline ${trackLabel}: ${deadline ? formatShortDate(deadline) : 'Chưa đặt'}`,
+        defaultReviewer ? `• Người duyệt (In-charge): ${defaultReviewer}` : '',
+        saved.direction ? `• Hướng triển khai: ${saved.direction}` : '',
+        ``,
+        `Vui lòng vào TTKT Hub kiểm tra task và cập nhật trạng thái sang "Đang làm" nhé!`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      return await pushNotification({
+        type: 'task_assigned',
+        title: subject,
+        message: `${user?.name || 'Core Team'} đã giao ${trackLabel} cho ${picName} • Hạn: ${deadline ? formatShortDate(deadline) : '—'}`,
+        recipientName: picName,
+        recipientEmail: primary || backup,
+        ccEmails: [],
+        actorName: user?.name || 'Core Team',
+        relatedId: saved.id,
+        targetTab: syncToTasks ? 'tasks' : 'content',
+        emailSubject: subject,
+        emailBody: body,
+      });
+    };
+
+    const jobs: Promise<Awaited<ReturnType<typeof sendContentAssignEmail>>>[] = [];
+    if (ttAssigned) jobs.push(sendContentAssignEmail(saved.ttPic, 'tt'));
+    if (ktAssigned) jobs.push(sendContentAssignEmail(saved.ktPic, 'kt'));
+
+    if (jobs.length > 0) {
+      const results = await Promise.all(jobs);
+      const sentEmails = results
+        .filter((r) => r.emailStatus === 'sent' && r.recipientEmail)
+        .map((r) => r.recipientEmail);
+      const missingNames = results
+        .filter((r) => r.emailStatus === 'skipped')
+        .map((r) => r.recipientName);
+      const failedCount = results.filter((r) => r.emailStatus === 'failed').length;
+
+      if (sentEmails.length > 0 && missingNames.length === 0 && failedCount === 0) {
+        notify(`Đã lưu bài đăng & gửi email giao việc tới ${sentEmails.join(', ')}!`);
+      } else if (sentEmails.length > 0) {
+        notify(
+          `Đã gửi email tới ${sentEmails.join(', ')}${missingNames.length ? ` • Chưa có email: ${missingNames.join(', ')}` : ''}`,
+          'info'
+        );
+      } else if (missingNames.length > 0) {
+        notify(
+          `Đã lưu bài đăng (chưa tìm thấy email cho: ${missingNames.join(', ')})`,
+          'info'
+        );
+      } else {
+        notify('Đã lưu bài đăng nhưng gửi email chưa thành công.', failedCount > 0 ? 'error' : 'info');
+      }
+      return;
+    }
+
     notify(
       syncToTasks
         ? editing.id
@@ -234,7 +408,6 @@ export const ContentPage: React.FC = () => {
         ? 'Đã cập nhật bài đăng.'
         : 'Đã thêm bài đăng mới vào lịch.'
     );
-    setModalOpen(false);
   };
 
   const deletePost = (id: string) => {
@@ -399,7 +572,7 @@ export const ContentPage: React.FC = () => {
                         <h3 className="mt-1.5 text-sm font-bold text-slate-900">{p.title}</h3>
                       </div>
                       <div className="flex shrink-0 gap-1">
-                        {perms.canContribute && (
+                        {canEditPost(p) && (
                           <button
                             type="button"
                             onClick={() => openEdit(p)}
@@ -424,7 +597,8 @@ export const ContentPage: React.FC = () => {
                         <p className="text-[10px] font-extrabold uppercase text-sky-700">TT (−7d) · {formatDayMonth(p.ttDeadline)}</p>
                         <p className="truncate text-xs font-semibold text-slate-800">{p.ttPic || 'Chưa gắn PIC'}</p>
                         <select
-                          disabled={!perms.canContribute}
+                          disabled={!canChangeTrackStatus(p, 'tt')}
+                          title={!canChangeTrackStatus(p, 'tt') ? 'Chỉ P.I.C luồng TT (hoặc Leader) mới được đổi trạng thái' : undefined}
                           value={p.ttStatus}
                           onChange={(e) => updateTrackStatus(p.id, 'ttStatus', e.target.value as ContentTrackStatus)}
                           className="w-full rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
@@ -436,7 +610,8 @@ export const ContentPage: React.FC = () => {
                         <p className="text-[10px] font-extrabold uppercase text-violet-700">KT (−5d) · {formatDayMonth(p.ktDeadline)}</p>
                         <p className="truncate text-xs font-semibold text-slate-800">{p.ktPic || 'Chưa gắn PIC'}</p>
                         <select
-                          disabled={!perms.canContribute}
+                          disabled={!canChangeTrackStatus(p, 'kt')}
+                          title={!canChangeTrackStatus(p, 'kt') ? 'Chỉ P.I.C luồng KT (hoặc Leader) mới được đổi trạng thái' : undefined}
                           value={p.ktStatus}
                           onChange={(e) => updateTrackStatus(p.id, 'ktStatus', e.target.value as ContentTrackStatus)}
                           className="w-full rounded-lg border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
@@ -527,7 +702,8 @@ export const ContentPage: React.FC = () => {
                       </td>
                       <td className="px-3 py-3 bg-sky-50/30">
                         <select
-                          disabled={!perms.canContribute}
+                          disabled={!canChangeTrackStatus(p, 'tt')}
+                          title={!canChangeTrackStatus(p, 'tt') ? 'Chỉ P.I.C luồng TT (hoặc Leader) mới được đổi trạng thái' : undefined}
                           value={p.ttStatus}
                           onChange={(e) => updateTrackStatus(p.id, 'ttStatus', e.target.value as ContentTrackStatus)}
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
@@ -546,7 +722,8 @@ export const ContentPage: React.FC = () => {
                       </td>
                       <td className="px-3 py-3 bg-violet-50/30">
                         <select
-                          disabled={!perms.canContribute}
+                          disabled={!canChangeTrackStatus(p, 'kt')}
+                          title={!canChangeTrackStatus(p, 'kt') ? 'Chỉ P.I.C luồng KT (hoặc Leader) mới được đổi trạng thái' : undefined}
                           value={p.ktStatus}
                           onChange={(e) => updateTrackStatus(p.id, 'ktStatus', e.target.value as ContentTrackStatus)}
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
@@ -597,7 +774,7 @@ export const ContentPage: React.FC = () => {
                         />
                       </td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">
-                        {perms.canContribute && (
+                        {canEditPost(p) && (
                           <button
                             type="button"
                             onClick={() => openEdit(p)}
@@ -696,26 +873,32 @@ export const ContentPage: React.FC = () => {
                             {cell.day}
                           </div>
                           <div className="space-y-1">
-                            {cell.posts.map((p) => (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => openEdit(p)}
-                                className={`block w-full truncate rounded-md px-1.5 py-0.5 text-left text-[10px] font-bold transition cursor-pointer ${
-                                  p.isOnAir
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : p.approvedToPost
-                                    ? 'bg-violet-100 text-violet-800'
-                                    : p.isImportant
-                                    ? 'brand-soft-bg brand-text'
-                                    : 'bg-slate-100 text-slate-700'
-                                }`}
-                                title={p.title}
-                              >
-                                {p.isOnAir ? '✓ ' : p.isImportant ? '★ ' : ''}
-                                {p.title}
-                              </button>
-                            ))}
+                            {cell.posts.map((p) => {
+                              const editable = canEditPost(p);
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  disabled={!editable}
+                                  onClick={() => editable && openEdit(p)}
+                                  className={`block w-full truncate rounded-md px-1.5 py-0.5 text-left text-[10px] font-bold transition ${
+                                    editable ? 'cursor-pointer' : 'cursor-default opacity-85'
+                                  } ${
+                                    p.isOnAir
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : p.approvedToPost
+                                      ? 'bg-violet-100 text-violet-800'
+                                      : p.isImportant
+                                      ? 'brand-soft-bg brand-text'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                  title={p.title}
+                                >
+                                  {p.isOnAir ? '✓ ' : p.isImportant ? '★ ' : ''}
+                                  {p.title}
+                                </button>
+                              );
+                            })}
                           </div>
                         </>
                       )}
@@ -891,7 +1074,8 @@ export const ContentPage: React.FC = () => {
                 onChange={(e) => setEditing({ ...editing, ttDeadline: e.target.value })}
               />
               <select
-                className={inputCls}
+                disabled={Boolean(editing.id) && !canChangeTrackStatus(contentPosts.find((p) => p.id === editing.id) || editing, 'tt')}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
                 value={editing.ttStatus}
                 onChange={(e) => setEditing({ ...editing, ttStatus: e.target.value as ContentTrackStatus })}
               >
@@ -921,7 +1105,8 @@ export const ContentPage: React.FC = () => {
                 onChange={(e) => setEditing({ ...editing, ktDeadline: e.target.value })}
               />
               <select
-                className={inputCls}
+                disabled={Boolean(editing.id) && !canChangeTrackStatus(contentPosts.find((p) => p.id === editing.id) || editing, 'kt')}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
                 value={editing.ktStatus}
                 onChange={(e) => setEditing({ ...editing, ktStatus: e.target.value as ContentTrackStatus })}
               >

@@ -1116,6 +1116,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const runDeadlineScan = useCallback(
     async (showToast = true): Promise<number> => {
+      const scannedProgramId = activeProgram.config.id;
       const actor = user?.name || 'TTKT Hub Bot';
       const fresh = createDeadlineNotifications(activeProgram, actor);
       if (fresh.length === 0) {
@@ -1134,6 +1135,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       updateActiveProgram((prev) => {
+        if (prev.config.id !== scannedProgramId) return prev;
         const existingKeys = new Set(
           (prev.notifications || []).map((x) => x.dedupeKey).filter(Boolean)
         );
@@ -1375,16 +1377,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [activeProgram.config.id, notify, programs, refreshPendingProfiles, user]
   );
 
-  // Auto-scan deadlines once per program per session after login
+  // Auto-scan deadlines once per program per session after login (wait for cloud sync)
   const scannedProgramRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!user) return;
     if (user.mode === 'supabase' && !user.isOwner && user.approvalStatus !== 'approved') return;
+    if (user.mode === 'supabase' && syncStatus !== 'synced') return;
     const pid = activeProgram.config.id;
     if (scannedProgramRef.current.has(pid)) return;
     scannedProgramRef.current.add(pid);
     void runDeadlineScan(false);
-  }, [activeProgram.config.id, runDeadlineScan, user]);
+  }, [activeProgram.config.id, runDeadlineScan, syncStatus, user]);
 
   const value: WorkspaceContextValue = {
     user,

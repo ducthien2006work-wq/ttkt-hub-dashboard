@@ -17,6 +17,7 @@ import {
 import { useWorkspace } from '../../context/WorkspaceContext';
 import {
   FeedbackStatus,
+  NotificationItem,
   TaskItem,
   TaskPriority,
   TaskStatus,
@@ -32,6 +33,7 @@ import {
   collectRecipientEmails,
   findMemberByName,
   getNotificationSettings,
+  isUserMatchingPic,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { syncTaskChangeBackToContent } from '../../lib/contentTaskSync';
@@ -119,6 +121,23 @@ export const TasksPage: React.FC = () => {
     });
   }, [tasks, search, sectionFilter, priorityFilter, statusFilter, picFilter, onlyLate]);
 
+  const canChangeTaskStatus = (task: Pick<TaskItem, 'pic'>): boolean => {
+    if (!perms.canContribute) return false;
+    if (perms.isLeader) return true;
+    if (!task.pic.trim()) return perms.isCore;
+    return isUserMatchingPic(user, members, task.pic);
+  };
+
+  const canEditTask = (task: Pick<TaskItem, 'pic'>): boolean => {
+    if (!perms.canContribute) return false;
+    if (perms.isCore) return true;
+    return isUserMatchingPic(user, members, task.pic);
+  };
+
+  const editingOrigin = editing.id ? tasks.find((t) => t.id === editing.id) : undefined;
+  const isEditingExistingAsMember = Boolean(editingOrigin && !perms.isCore);
+  const canEditCurrentModalStatus = !editingOrigin || canChangeTaskStatus(editingOrigin);
+
   const openAdd = (presetStatus?: TaskStatus) => {
     const fresh = emptyTask(config.taskSections[0] || 'Core Team');
     if (presetStatus) fresh.status = presetStatus;
@@ -128,13 +147,17 @@ export const TasksPage: React.FC = () => {
   };
 
   const openEdit = (task: TaskItem) => {
+    if (!canEditTask(task)) {
+      notify('Bạn chỉ được chỉnh sửa task do mình phụ trách.', 'error');
+      return;
+    }
     setEditing({ ...task });
     setModalOpen(true);
   };
 
-  const notifyTaskAssigned = (task: TaskItem) => {
-    if (!notifSettings.notifyOnAssign || !task.pic) return;
-    const m = findMemberByName(members, task.pic);
+  const notifyTaskAssigned = async (task: TaskItem): Promise<NotificationItem | null> => {
+    if (!notifSettings.notifyOnAssign || !task.pic.trim()) return null;
+    const m = findMemberByName(members, task.pic) || findMemberByName(coreReviewers, task.pic);
     const { primary, backup } = collectRecipientEmails(m);
     const subject = `[${config.code}] Bạn được giao task mới: ${task.name}`;
     const body = [
@@ -152,7 +175,7 @@ export const TasksPage: React.FC = () => {
       .filter(Boolean)
       .join('\n');
 
-    void pushNotification({
+    return await pushNotification({
       type: 'task_assigned',
       title: subject,
       message: `${user?.name || 'Core Team'} đã giao cho ${task.pic} • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`,
@@ -276,15 +299,38 @@ export const TasksPage: React.FC = () => {
     notify(`Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`);
   };
 
-  const saveTask = (e: React.FormEvent) => {
+  const saveTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing.name.trim()) return;
     const prevTask = editing.id ? tasks.find((t) => t.id === editing.id) : undefined;
-    const saved: TaskItem = {
-      ...editing,
-      id: editing.id || uid('t'),
-      name: editing.name.trim(),
-    };
+    if (prevTask && !canEditTask(prevTask)) {
+      notify('Bạn chỉ được chỉnh sửa task do mình phụ trách.', 'error');
+      return;
+    }
+
+    const cleanPic = editing.pic.trim();
+    const safeStatus =
+      prevTask && prevTask.status !== editing.status && !canChangeTaskStatus(prevTask)
+        ? prevTask.status
+        : editing.status;
+
+    const saved: TaskItem = prevTask && !perms.isCore
+      ? {
+          ...prevTask,
+          status: safeStatus,
+          description: editing.description,
+          refLink: editing.refLink,
+          outputLink: editing.outputLink,
+          note: editing.note,
+        }
+      : {
+          ...editing,
+          id: editing.id || uid('t'),
+          name: editing.name.trim(),
+          pic: cleanPic,
+          status: safeStatus,
+        };
+
     updateActiveProgram((prev) => {
       const exists = prev.tasks.some((t) => t.id === saved.id);
       return {
@@ -294,9 +340,12 @@ export const TasksPage: React.FC = () => {
       };
     });
 
-    if (!prevTask || prevTask.pic !== saved.pic) {
-      notifyTaskAssigned(saved);
-    }
+    setModalOpen(false);
+
+    const picChanged =
+      Boolean(saved.pic) &&
+      (!prevTask || prevTask.pic.trim().toLowerCase() !== saved.pic.toLowerCase());
+
     if (
       prevTask &&
       (prevTask.outputLink !== saved.outputLink ||
@@ -317,12 +366,40 @@ export const TasksPage: React.FC = () => {
       notifyTaskFeedback(saved);
     }
 
-    notify(editing.id ? 'Đã cập nhật task & gửi thông báo liên quan.' : 'Đã thêm task & gửi thông báo giao việc.');
-    setModalOpen(false);
+    if (picChanged) {
+      const assignRes = await notifyTaskAssigned(saved);
+      if (assignRes?.emailStatus === 'sent') {
+        notify(`Đã giao task & gửi email tới ${assignRes.recipientEmail}!`);
+      } else if (assignRes?.emailStatus === 'skipped') {
+        notify(
+          `Đã giao task cho ${saved.pic} (chưa tìm thấy email thành viên trong danh sách Nhân sự).`,
+          'info'
+        );
+      } else if (assignRes) {
+        notify(
+          `Đã lưu task (${assignRes.emailNote || 'chưa gửi được email'}).`,
+          assignRes.emailStatus === 'failed' ? 'error' : 'info'
+        );
+      } else {
+        notify(editing.id ? 'Đã cập nhật task.' : 'Đã thêm task mới.');
+      }
+      return;
+    }
+
+    notify(editing.id ? 'Đã cập nhật task & gửi thông báo liên quan.' : 'Đã thêm task mới.');
   };
 
   const updateInline = (id: string, patch: Partial<TaskItem>) => {
     const prevTask = tasks.find((t) => t.id === id);
+    if (!prevTask) return;
+    if (patch.status !== undefined && !canChangeTaskStatus(prevTask)) {
+      notify('Chỉ P.I.C của task (hoặc Leader) mới được đổi trạng thái task này.', 'error');
+      return;
+    }
+    if (patch.feedbackStatus !== undefined && !perms.canGiveFeedback) {
+      notify('Chỉ Leader / Vice-Leader được cập nhật Feedback.', 'error');
+      return;
+    }
     updateActiveProgram((prev) => {
       const nextTasks = prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t));
       const updatedOne = nextTasks.find((t) => t.id === id);
@@ -334,7 +411,6 @@ export const TasksPage: React.FC = () => {
           : prev.contentPosts,
       };
     });
-    if (!prevTask) return;
     const updated = { ...prevTask, ...patch };
     if (patch.status && (patch.status === 'Chờ duyệt' || patch.status === 'Đã sửa theo feedback') && prevTask.status !== patch.status) {
       notifyTaskSubmitted(updated, `Chuyển trạng thái sang "${patch.status}"`);
@@ -520,7 +596,7 @@ export const TasksPage: React.FC = () => {
                           <Bell className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      {perms.canContribute && (
+                      {canEditTask(t) && (
                         <button
                           type="button"
                           onClick={() => openEdit(t)}
@@ -566,7 +642,8 @@ export const TasksPage: React.FC = () => {
                       ))}
                     </select>
                     <select
-                      disabled={!perms.canContribute}
+                      disabled={!canChangeTaskStatus(t)}
+                      title={!canChangeTaskStatus(t) ? 'Chỉ P.I.C của task (hoặc Leader) mới được đổi trạng thái' : undefined}
                       value={t.status}
                       onChange={(e) =>
                         updateInline(t.id, { status: e.target.value as TaskStatus })
@@ -662,7 +739,8 @@ export const TasksPage: React.FC = () => {
                     </td>
                     <td className="px-3.5 py-3">
                       <select
-                        disabled={!perms.canContribute}
+                        disabled={!canChangeTaskStatus(t)}
+                        title={!canChangeTaskStatus(t) ? 'Chỉ P.I.C của task (hoặc Leader) mới được đổi trạng thái' : undefined}
                         value={t.status}
                         onChange={(e) =>
                           updateInline(t.id, { status: e.target.value as TaskStatus })
@@ -699,7 +777,7 @@ export const TasksPage: React.FC = () => {
                           <Bell className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      {perms.canContribute && (
+                      {canEditTask(t) && (
                         <button
                           type="button"
                           onClick={() => openEdit(t)}
@@ -771,13 +849,17 @@ export const TasksPage: React.FC = () => {
                           </div>
                           <span className="text-[10px] font-semibold text-slate-400">{t.section}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(t)}
-                          className="block text-left text-sm font-bold text-slate-900 hover:brand-text cursor-pointer"
-                        >
-                          {t.name}
-                        </button>
+                        {canEditTask(t) ? (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(t)}
+                            className="block text-left text-sm font-bold text-slate-900 hover:brand-text cursor-pointer"
+                          >
+                            {t.name}
+                          </button>
+                        ) : (
+                          <p className="text-left text-sm font-bold text-slate-900">{t.name}</p>
+                        )}
                         <div className="flex items-center justify-between text-[11px] text-slate-500">
                           <span className="truncate font-medium">{t.pic || 'Chưa gắn P.I.C'}</span>
                           <Badge tone={deadlineTone(meta.tone)} className="text-[10px] px-2 py-0">
@@ -785,7 +867,8 @@ export const TasksPage: React.FC = () => {
                           </Badge>
                         </div>
                         <select
-                          disabled={!perms.canContribute}
+                          disabled={!canChangeTaskStatus(t)}
+                          title={!canChangeTaskStatus(t) ? 'Chỉ P.I.C của task (hoặc Leader) mới được đổi trạng thái' : undefined}
                           value={t.status}
                           onChange={(e) =>
                             updateInline(t.id, { status: e.target.value as TaskStatus })
@@ -819,7 +902,8 @@ export const TasksPage: React.FC = () => {
               <label className={labelCls}>Tên Task *</label>
               <input
                 required
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
               />
@@ -827,7 +911,8 @@ export const TasksPage: React.FC = () => {
             <div>
               <label className={labelCls}>Mức ưu tiên</label>
               <select
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.priority}
                 onChange={(e) => setEditing({ ...editing, priority: e.target.value as TaskPriority })}
               >
@@ -842,7 +927,8 @@ export const TasksPage: React.FC = () => {
             <div>
               <label className={labelCls}>Phân ban</label>
               <select
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.section}
                 onChange={(e) => setEditing({ ...editing, section: e.target.value })}
               >
@@ -855,7 +941,8 @@ export const TasksPage: React.FC = () => {
               <label className={labelCls}>P.I.C (Người phụ trách)</label>
               <input
                 list="member-pic-list"
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 placeholder="Chọn hoặc gõ tên"
                 value={editing.pic}
                 onChange={(e) => setEditing({ ...editing, pic: e.target.value })}
@@ -867,9 +954,16 @@ export const TasksPage: React.FC = () => {
               </datalist>
             </div>
             <div>
-              <label className={labelCls}>Status</label>
+              <label className={labelCls}>
+                Status
+                {!canEditCurrentModalStatus && (
+                  <span className="ml-1 font-normal text-amber-600">(Chỉ P.I.C / Leader)</span>
+                )}
+              </label>
               <select
-                className={inputCls}
+                disabled={!canEditCurrentModalStatus}
+                title={!canEditCurrentModalStatus ? 'Chỉ P.I.C của task (hoặc Leader) mới được đổi trạng thái' : undefined}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
                 value={editing.status}
                 onChange={(e) => setEditing({ ...editing, status: e.target.value as TaskStatus })}
               >
@@ -885,7 +979,8 @@ export const TasksPage: React.FC = () => {
               <label className={labelCls}>Ngày bắt đầu</label>
               <input
                 type="date"
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.dateStart}
                 onChange={(e) => setEditing({ ...editing, dateStart: e.target.value })}
               />
@@ -894,7 +989,8 @@ export const TasksPage: React.FC = () => {
               <label className={labelCls}>Deadline Final</label>
               <input
                 type="date"
-                className={inputCls}
+                disabled={isEditingExistingAsMember}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.deadlineFinal}
                 onChange={(e) => setEditing({ ...editing, deadlineFinal: e.target.value })}
               />
@@ -943,7 +1039,8 @@ export const TasksPage: React.FC = () => {
           <div>
             <label className={labelCls}>Người duyệt</label>
             <select
-              className={inputCls}
+              disabled={isEditingExistingAsMember}
+              className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
               value={editing.reviewer || ''}
               onChange={(e) => setEditing({ ...editing, reviewer: e.target.value })}
             >

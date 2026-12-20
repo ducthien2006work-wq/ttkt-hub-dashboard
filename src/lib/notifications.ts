@@ -64,8 +64,26 @@ export function findMemberByName(members: Member[], name: string): Member | unde
   return members.find(
     (m) =>
       m.fullName.trim().toLowerCase() === q ||
-      (m.nickname && m.nickname.trim().toLowerCase() === q)
+      (m.nickname && m.nickname.trim().toLowerCase() === q) ||
+      (m.email && m.email.trim().toLowerCase() === q)
   );
+}
+
+export function isUserMatchingPic(
+  user: AuthUser | null,
+  members: Member[],
+  pic: string
+): boolean {
+  if (!user) return false;
+  const cleanPic = (pic || '').trim();
+  if (!cleanPic) return false;
+  const userEmail = user.email.trim().toLowerCase();
+  const matchedMember = findMemberByName(members, cleanPic);
+  if (matchedMember?.email && userEmail) {
+    return matchedMember.email.trim().toLowerCase() === userEmail;
+  }
+  const userName = user.name.trim().toLowerCase();
+  return Boolean(userName && cleanPic.toLowerCase() === userName);
 }
 
 export function getCoreReviewers(members: Member[]): Member[] {
