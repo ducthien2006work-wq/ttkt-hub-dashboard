@@ -20,7 +20,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { AuthUser, ModuleKey } from '../types/dashboard';
+import { ModuleKey } from '../types/dashboard';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getPermissions, ROLE_META } from '../lib/permissions';
 import { cn, getInitials } from '../lib/utils';
@@ -71,7 +71,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setActiveProgramId,
     syncStatus,
     signOut,
-    switchDemoRole,
     pendingProfiles,
   } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
@@ -245,24 +244,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <LogOut className="h-4 w-4" />
               </button>
             </div>
-            {user.mode === 'local' && (
-              <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2">
-                <span className="text-[10px] font-semibold text-slate-500 whitespace-nowrap">
-                  Vai trò:
-                </span>
-                <select
-                  aria-label="Chuyển vai trò trải nghiệm"
-                  value={user.role}
-                  onChange={(e) => switchDemoRole(e.target.value as AuthUser['role'])}
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
-                >
-                  <option value="Leader">Leader</option>
-                  <option value="Vice-Leader">Vice-Leader</option>
-                  <option value="Member">Member</option>
-                  <option value="Viewer">Viewer</option>
-                </select>
-              </div>
-            )}
           </div>
         )}
       </div>

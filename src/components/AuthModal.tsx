@@ -4,13 +4,11 @@ import {
   Database,
   Layers,
   Lock,
-  LogIn,
   ShieldCheck,
   Sparkles,
   UserPlus,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { AuthUser } from '../types/dashboard';
 import { getSupabaseConfig } from '../lib/supabase';
 import { inputCls, labelCls, primaryBtnCls, secondaryBtnCls } from './ui/Modal';
 
@@ -19,7 +17,6 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
 }) => {
   const {
     cloudConfigured,
-    signInDemo,
     signInSupabase,
     signUpSupabase,
     signInWithGoogle,
@@ -27,12 +24,8 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
   } = useWorkspace();
 
   const existingCfg = getSupabaseConfig();
-  const [mode, setMode] = useState<'demo' | 'signin' | 'signup'>(
-    cloudConfigured ? 'signin' : 'demo'
-  );
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
-  const [demoEmail, setDemoEmail] = useState('');
-  const [role, setRole] = useState<AuthUser['role']>('Member');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
@@ -41,11 +34,6 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
   const [showCloudSetup, setShowCloudSetup] = useState(false);
   const [sbUrl, setSbUrl] = useState(existingCfg.url);
   const [sbKey, setSbKey] = useState(existingCfg.anonKey);
-
-  const handleDemo = (e: React.FormEvent) => {
-    e.preventDefault();
-    signInDemo(name.trim() || 'Thành viên TTKT', role, demoEmail.trim());
-  };
 
   const handleCloudAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,18 +120,6 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
             <button
               type="button"
               onClick={() => {
-                setMode('demo');
-                setFeedback(null);
-              }}
-              className={`flex-1 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                mode === 'demo' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Vào nhanh (Local)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setMode('signin');
                 setFeedback(null);
               }}
@@ -179,51 +155,7 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
             </div>
           )}
 
-          {mode === 'demo' ? (
-            <form onSubmit={handleDemo} className="space-y-4">
-              <div>
-                <label htmlFor="auth-demo-name" className={labelCls}>Tên hiển thị</label>
-                <input
-                  id="auth-demo-name"
-                  type="text"
-                  className={inputCls}
-                  placeholder="Minh Quân"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="auth-demo-email" className={labelCls}>Email (tùy chọn)</label>
-                <input
-                  id="auth-demo-email"
-                  type="email"
-                  className={inputCls}
-                  placeholder="email@example.com"
-                  value={demoEmail}
-                  onChange={(e) => setDemoEmail(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="auth-demo-role" className={labelCls}>Vai trò</label>
-                <select
-                  id="auth-demo-role"
-                  className={inputCls}
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as AuthUser['role'])}
-                >
-                  <option value="Leader">Leader</option>
-                  <option value="Vice-Leader">Vice-Leader</option>
-                  <option value="Member">Member</option>
-                  <option value="Viewer">Viewer</option>
-                </select>
-              </div>
-              <button type="submit" className={`${primaryBtnCls} w-full py-2.5`}>
-                <LogIn className="h-4 w-4" />
-                Vào Dashboard
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleCloudAuth} className="space-y-3.5">
+          <form onSubmit={handleCloudAuth} className="space-y-3.5">
               {!cloudConfigured && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
                   Chưa cấu hình Supabase.
@@ -316,7 +248,6 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
                   : 'Tạo tài khoản'}
               </button>
             </form>
-          )}
 
           {/* Expandable quick Supabase config (only shown before cloud is configured) */}
           {!cloudConfigured && (

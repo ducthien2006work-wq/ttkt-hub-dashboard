@@ -19,7 +19,6 @@ import {
   loadCloudPrograms,
   readActiveProgramId,
   readLocalPrograms,
-  readLocalUser,
   saveCloudProgram,
   subscribeToCloudPrograms,
   writeActiveProgramId,
@@ -64,8 +63,6 @@ interface WorkspaceContextValue {
   resetSampleProgram: () => void;
   exportProgramJson: () => void;
   importProgramJson: (rawJson: string) => { ok: boolean; message: string };
-  signInDemo: (name: string, role: AuthUser['role'], email?: string) => void;
-  switchDemoRole: (role: AuthUser['role']) => void;
   isAdmin: boolean;
   signInSupabase: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
   signUpSupabase: (email: string, password: string, name: string) => Promise<{ ok: boolean; message: string }>;
@@ -126,15 +123,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return list[0]?.config.id || 'prog-sample-ev26';
   });
 
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const raw = readLocalUser();
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as AuthUser;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [cloudMeta, setCloudMeta] = useState(() => getSupabaseConfig());
@@ -388,8 +377,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [fetchAndSetCloudUser, notify]);
 
-  // Check Supabase auth session on mount / config change
+  // Check Supabase auth session on mount / config change (clear any legacy local demo user)
   useEffect(() => {
+    writeLocalUser(null);
     const client = getSupabaseClient();
     if (!client) {
       setAuthLoading(false);
@@ -871,45 +861,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     },
     [notify, scheduleCloudSave, setActiveProgramId]
-  );
-
-  const signInDemo = useCallback(
-    (name: string, role: AuthUser['role'], email?: string) => {
-      const cleanName = name.trim() || 'Thành viên TTKT';
-      const fallbackEmail = `${cleanName.toLowerCase().replace(/\s+/g, '.') || 'member'}@ttkt.local`;
-      const resolvedEmail = (email?.trim().toLowerCase() || fallbackEmail);
-      const owner = isOwnerEmail(resolvedEmail);
-      const demoUser: AuthUser = {
-        id: uid('local-user'),
-        email: resolvedEmail,
-        name: cleanName,
-        role: owner ? 'Leader' : role,
-        mode: 'local',
-        isOwner: owner,
-      };
-      setUser(demoUser);
-      writeLocalUser(JSON.stringify(demoUser));
-      setSyncStatus('local');
-      notify(
-        owner
-          ? `Xin chào Chủ sở hữu ${demoUser.name}! Bạn có quyền truy cập Admin Console.`
-          : `Xin chào ${demoUser.name}! Đang dùng chế độ Local Workspace.`
-      );
-    },
-    [notify]
-  );
-
-  const switchDemoRole = useCallback(
-    (role: AuthUser['role']) => {
-      setUser((prev) => {
-        if (!prev || prev.mode !== 'local') return prev;
-        const next: AuthUser = { ...prev, role };
-        writeLocalUser(JSON.stringify(next));
-        return next;
-      });
-      notify(`Đã chuyển sang vai trò ${role}`, 'info');
-    },
-    [notify]
   );
 
   const signInSupabase = useCallback(
@@ -1418,8 +1369,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     resetSampleProgram,
     exportProgramJson,
     importProgramJson,
-    signInDemo,
-    switchDemoRole,
     isAdmin: isSuperAdmin(user),
     signInSupabase,
     signUpSupabase,
