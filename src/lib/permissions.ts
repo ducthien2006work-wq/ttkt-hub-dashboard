@@ -76,6 +76,7 @@ export interface PermissionMatrixRow {
 
 export const PERMISSION_MATRIX: PermissionMatrixRow[] = [
   { capability: 'Xem toàn bộ dashboard & xuất CSV / JSON', leader: true, viceLeader: true, member: true, viewer: true },
+  { capability: 'Tự chỉnh sửa hồ sơ cá nhân & liên lạc dự phòng', leader: true, viceLeader: true, member: true, viewer: false },
   { capability: 'Cập nhật tiến độ task, nộp link & trạng thái TT/KT', leader: true, viceLeader: true, member: true, viewer: false },
   { capability: 'Tick lịch bận, nhập Seeding & check Run-of-Show', leader: true, viceLeader: true, member: true, viewer: false },
   { capability: 'Thêm khoản thực chi & ghi biên bản họp', leader: true, viceLeader: true, member: true, viewer: false },

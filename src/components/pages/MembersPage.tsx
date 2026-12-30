@@ -79,6 +79,7 @@ export const MembersPage: React.FC = () => {
     pendingProfiles,
     refreshPendingProfiles,
     reviewMemberRegistration,
+    reloadCurrentUser,
     notify,
   } = useWorkspace();
   const perms = getPermissions(user?.role || 'Viewer');
@@ -177,7 +178,29 @@ export const MembersPage: React.FC = () => {
     setMemberModalOpen(true);
   };
 
+  const isSelfMember = (m: Member): boolean => {
+    const uEmail = (user?.email || '').trim().toLowerCase();
+    const mEmail = (m.email || '').trim().toLowerCase();
+    if (uEmail && mEmail) return uEmail === mEmail;
+    const uName = (user?.name || '').trim().toLowerCase();
+    const mName = (m.fullName || '').trim().toLowerCase();
+    return Boolean(!mEmail && uName && mName && uName === mName);
+  };
+
+  const selfMember = useMemo(
+    () => members.find((m) => isSelfMember(m)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [members, user?.email, user?.name]
+  );
+
+  const canEditMember = (m: Member): boolean =>
+    perms.canManageMembers || (perms.canContribute && isSelfMember(m));
+
   const openEditMember = (m: Member) => {
+    if (!canEditMember(m)) {
+      notify('Bạn chỉ có thể chỉnh sửa hồ sơ của chính mình.', 'error');
+      return;
+    }
     setEditingMember({ ...m });
     setMemberModalOpen(true);
   };
@@ -188,13 +211,28 @@ export const MembersPage: React.FC = () => {
     const prevMember = editingMember.id
       ? members.find((m) => m.id === editingMember.id)
       : undefined;
+
+    if (!perms.canManageMembers) {
+      if (!perms.canContribute || !prevMember || !isSelfMember(prevMember)) {
+        notify('Bạn chỉ có thể chỉnh sửa thông tin của chính mình.', 'error');
+        return;
+      }
+    }
+
     const resolvedRole: MemberRole = perms.canAssignRoles
       ? editingMember.role
       : prevMember?.role || 'Member';
 
-    const targetEmail = (editingMember.email || prevMember?.email || '').trim().toLowerCase();
+    const resolvedEmail = perms.canManageMembers
+      ? editingMember.email.trim()
+      : (prevMember?.email || user?.email || '').trim();
+
+    const targetEmail = (resolvedEmail || prevMember?.email || '').trim().toLowerCase();
     const userEmail = (user?.email || '').trim().toLowerCase();
-    const isTargetSelf = Boolean(userEmail && targetEmail && targetEmail === userEmail);
+    const isTargetSelf = Boolean(
+      (userEmail && targetEmail && targetEmail === userEmail) ||
+        (prevMember && isSelfMember(prevMember))
+    );
     const isTargetOwner = isOwnerEmail(targetEmail);
     const prevRole: MemberRole = prevMember?.role || editingMember.role;
     const roleChanged = Boolean(prevMember && prevRole !== resolvedRole);
@@ -236,19 +274,87 @@ export const MembersPage: React.FC = () => {
       ...editingMember,
       id: editingMember.id || uid('m'),
       fullName: editingMember.fullName.trim(),
+      email: resolvedEmail,
       role: resolvedRole,
     };
+
+    const oldName = prevMember ? prevMember.fullName.trim() : '';
+    const newName = saved.fullName;
+    const nameChanged = Boolean(oldName && newName && oldName !== newName);
+    const oldNameLower = oldName.toLowerCase();
+    const mapName = (val: string) =>
+      val && val.trim().toLowerCase() === oldNameLower ? newName : val;
+
     updateActiveProgram((prev) => {
       const exists = prev.members.some((m) => m.id === saved.id);
+      const nextMembers = exists
+        ? prev.members.map((m) => (m.id === saved.id ? saved : m))
+        : [...prev.members, saved];
+
+      if (!nameChanged) {
+        return {
+          ...prev,
+          members: nextMembers,
+        };
+      }
+
       return {
         ...prev,
-        members: exists
-          ? prev.members.map((m) => (m.id === saved.id ? saved : m))
-          : [...prev.members, saved],
+        members: nextMembers,
+        tasks: prev.tasks.map((t) => ({
+          ...t,
+          pic: mapName(t.pic),
+          reviewer: t.reviewer ? mapName(t.reviewer) : t.reviewer,
+        })),
+        contentPosts: prev.contentPosts.map((c) => ({
+          ...c,
+          ttPic: mapName(c.ttPic),
+          ktPic: mapName(c.ktPic),
+        })),
+        crossFollow: prev.crossFollow.map((cf) => ({
+          ...cf,
+          picNames: cf.picNames.map(mapName),
+        })),
+        onsiteAllocations: prev.onsiteAllocations.map((o) => ({
+          ...o,
+          memberName: mapName(o.memberName),
+        })),
+        runOfShow: prev.runOfShow.map((r) => ({
+          ...r,
+          pic: mapName(r.pic),
+        })),
+        liveUpdates: prev.liveUpdates.map((lu) => ({
+          ...lu,
+          pic: mapName(lu.pic),
+        })),
       };
     });
-    notify(editingMember.id ? 'Đã cập nhật thông tin thành viên.' : 'Đã thêm thành viên mới.');
+    notify(
+      !perms.canManageMembers
+        ? 'Đã cập nhật hồ sơ của bạn!'
+        : editingMember.id
+        ? 'Đã cập nhật thông tin thành viên.'
+        : 'Đã thêm thành viên mới.'
+    );
     setMemberModalOpen(false);
+
+    // Sync self display name back to Supabase ttkt_profiles
+    if (
+      isTargetSelf &&
+      user?.mode === 'supabase' &&
+      (!prevMember ||
+        prevMember.fullName.trim() !== saved.fullName ||
+        (user.name || '').trim() !== saved.fullName)
+    ) {
+      const client = getSupabaseClient();
+      if (client) {
+        void client
+          .rpc('update_own_profile_name', { p_full_name: saved.fullName })
+          .then(() => {
+            void reloadCurrentUser();
+          });
+      }
+    }
 
     // Sync updated member role back to Supabase ttkt_profiles (Leader/Owner only)
     if (user?.mode === 'supabase' && perms.canAssignRoles && saved.email.trim()) {
@@ -391,7 +497,16 @@ export const MembersPage: React.FC = () => {
               >
                 <Download className="h-4 w-4" /> Xuất CSV
               </button>
-              {perms.canContribute && members.length > 0 && (
+              {perms.canContribute && selfMember && (
+                <button
+                  type="button"
+                  onClick={() => openEditMember(selfMember)}
+                  className={secondaryBtnCls}
+                >
+                  <Pencil className="h-4 w-4 brand-text" /> Sửa hồ sơ của tôi
+                </button>
+              )}
+              {(perms.isCore || (perms.canContribute && !selfMember)) && members.length > 0 && (
                 <button
                   type="button"
                   onClick={() => openMyBackupModal()}
@@ -576,28 +691,32 @@ export const MembersPage: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      {perms.canManageMembers && (
+                      {canEditMember(m) && (
                         <div className="flex shrink-0 gap-1">
                           <button
                             type="button"
                             onClick={() => openEditMember(m)}
+                            title={isSelfMember(m) ? 'Chỉnh sửa hồ sơ của bạn' : 'Chỉnh sửa thành viên'}
                             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteMember(m.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {perms.canManageMembers && (
+                            <button
+                              type="button"
+                              onClick={() => deleteMember(m.id)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <Badge tone={roleTone(m.role)}>{m.role}</Badge>
+                      {isSelfMember(m) && <Badge tone="emerald">Bạn</Badge>}
                     </div>
                   </div>
 
@@ -618,7 +737,7 @@ export const MembersPage: React.FC = () => {
                       <div className="mt-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-2.5 py-2 text-[11px] text-amber-900 space-y-0.5">
                         <div className="flex items-center justify-between gap-2 font-bold">
                           <span>Dự phòng{m.backupChannel ? ` (${m.backupChannel})` : ''}</span>
-                          {perms.canContribute && (
+                          {canEditMember(m) && (
                             <button
                               type="button"
                               onClick={() => openMyBackupModal(m.id)}
@@ -632,7 +751,7 @@ export const MembersPage: React.FC = () => {
                         {m.backupEmail && <div className="truncate">Mail phụ: {m.backupEmail}</div>}
                         {m.backupNote && <div className="text-amber-700/90 italic">{m.backupNote}</div>}
                       </div>
-                    ) : perms.canContribute ? (
+                    ) : canEditMember(m) ? (
                       <button
                         type="button"
                         onClick={() => openMyBackupModal(m.id)}
@@ -678,22 +797,25 @@ export const MembersPage: React.FC = () => {
                         <div className="truncate max-w-[180px] text-slate-400">{m.email}</div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {perms.canManageMembers ? (
+                        {canEditMember(m) ? (
                           <>
                             <button
                               type="button"
                               onClick={() => openEditMember(m)}
+                              title={isSelfMember(m) ? 'Chỉnh sửa hồ sơ của bạn' : 'Chỉnh sửa thành viên'}
                               className="mr-1 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
                             >
                               <Pencil className="h-4 w-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteMember(m.id)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            {perms.canManageMembers && (
+                              <button
+                                type="button"
+                                onClick={() => deleteMember(m.id)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
                           </>
                         ) : (
                           <span className="text-xs text-slate-300">—</span>
@@ -985,7 +1107,13 @@ export const MembersPage: React.FC = () => {
       <Modal
         open={memberModalOpen}
         onClose={() => setMemberModalOpen(false)}
-        title={editingMember.id ? 'Chỉnh sửa thành viên' : 'Thêm thành viên mới'}
+        title={
+          !perms.canManageMembers
+            ? 'Chỉnh sửa hồ sơ của tôi'
+            : editingMember.id
+            ? 'Chỉnh sửa thành viên'
+            : 'Thêm thành viên mới'
+        }
         size="lg"
       >
         <form onSubmit={saveMember} className="space-y-4">
@@ -1050,10 +1178,13 @@ export const MembersPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className={labelCls}>Email</label>
+              <label className={labelCls}>
+                Email {!perms.canManageMembers && '— Cố định theo tài khoản'}
+              </label>
               <input
                 type="email"
-                className={inputCls}
+                disabled={!perms.canManageMembers}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editingMember.email}
                 onChange={(e) => setEditingMember({ ...editingMember, email: e.target.value })}
               />
@@ -1131,7 +1262,7 @@ export const MembersPage: React.FC = () => {
               Hủy
             </button>
             <button type="submit" className={primaryBtnCls}>
-              Lưu thành viên
+              {!perms.canManageMembers ? 'Lưu hồ sơ' : 'Lưu thành viên'}
             </button>
           </div>
         </form>

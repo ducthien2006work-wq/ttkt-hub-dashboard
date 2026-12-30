@@ -436,6 +436,39 @@ $$;
 
 grant execute on function public.revoke_member_access_by_email(text, text, text) to authenticated;
 
+create or replace function public.update_own_profile_name(
+  p_full_name text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean text;
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  v_clean := nullif(trim(coalesce(p_full_name, '')), '');
+  if v_clean is null then
+    return false;
+  end if;
+
+  update public.ttkt_profiles
+  set
+    full_name = v_clean,
+    updated_at = now()
+  where id = auth.uid();
+
+  return true;
+end;
+$$;
+
+revoke execute on function public.update_own_profile_name(text) from public, anon;
+grant execute on function public.update_own_profile_name(text) to authenticated;
+
 -- 6. Bật Row Level Security (Khóa dữ liệu cho thành viên đã duyệt & thao tác nhạy cảm cho Owner)
 alter table public.ttkt_profiles enable row level security;
 alter table public.ttkt_programs enable row level security;
