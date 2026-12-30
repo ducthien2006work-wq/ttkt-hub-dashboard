@@ -187,12 +187,6 @@ export const MembersPage: React.FC = () => {
     return Boolean(!mEmail && uName && mName && uName === mName);
   };
 
-  const selfMember = useMemo(
-    () => members.find((m) => isSelfMember(m)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [members, user?.email, user?.name]
-  );
-
   const canEditMember = (m: Member): boolean =>
     perms.canManageMembers || (perms.canContribute && isSelfMember(m));
 
@@ -497,16 +491,7 @@ export const MembersPage: React.FC = () => {
               >
                 <Download className="h-4 w-4" /> Xuất CSV
               </button>
-              {perms.canContribute && selfMember && (
-                <button
-                  type="button"
-                  onClick={() => openEditMember(selfMember)}
-                  className={secondaryBtnCls}
-                >
-                  <Pencil className="h-4 w-4 brand-text" /> Sửa hồ sơ của tôi
-                </button>
-              )}
-              {(perms.isCore || (perms.canContribute && !selfMember)) && members.length > 0 && (
+              {perms.canContribute && members.length > 0 && (
                 <button
                   type="button"
                   onClick={() => openMyBackupModal()}
