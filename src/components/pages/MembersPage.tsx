@@ -449,7 +449,10 @@ export const MembersPage: React.FC = () => {
           {perms.canManageMembers && user?.mode === 'supabase' && (
             <button
               type="button"
-              onClick={() => setSubTab('pending')}
+              onClick={() => {
+                setSubTab('pending');
+                void refreshPendingProfiles();
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-bold transition cursor-pointer ${
                 subTab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}

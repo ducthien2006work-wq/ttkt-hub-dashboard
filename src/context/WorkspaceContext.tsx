@@ -35,7 +35,7 @@ import {
   isNotificationForUser,
   isNotificationReadByUser,
 } from '../lib/notifications';
-import { getOwnerEmails, isOwnerEmail, isSuperAdmin } from '../lib/admin';
+import { isOwnerEmail, isSuperAdmin } from '../lib/admin';
 import { darkenHex, hexToRgba, uid } from '../lib/utils';
 
 interface ToastMessage {
@@ -136,9 +136,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const saveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const userRef = useRef<AuthUser | null>(user);
+  const programsRef = useRef<ProgramData[]>(programs);
+  const activeProgramIdRef = useRef<string>(activeProgramId);
+  const seenRegToastRef = useRef<Set<string>>(new Set());
+  const signupNotifySentRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  useEffect(() => {
+    programsRef.current = programs;
+  }, [programs]);
+  useEffect(() => {
+    activeProgramIdRef.current = activeProgramId;
+  }, [activeProgramId]);
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = uid('toast');
@@ -627,8 +637,70 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               (payload) => {
                 if (canReviewCloudProfiles) void refreshPendingProfiles();
                 if (isApprovedCloudUser) void refreshCoreCloudReviewers();
-                const changedId = (payload?.new as { id?: string } | null)?.id;
-                if (changedId === userId) applySelfPayload(payload);
+                const newRow = payload?.new as {
+                  id?: string;
+                  email?: string;
+                  full_name?: string | null;
+                  approval_status?: string | null;
+                  requested_program_id?: string | null;
+                  onboarding_data?: OnboardingProfileData | null;
+                } | null;
+                const changedId = newRow?.id;
+                if (changedId === userId) {
+                  applySelfPayload(payload);
+                  return;
+                }
+                if (
+                  canReviewCloudProfiles &&
+                  changedId &&
+                  newRow?.approval_status === 'pending'
+                ) {
+                  const currUser = userRef.current;
+                  const currEmail = (currUser?.email || '').trim().toLowerCase();
+                  const reqProgId = (newRow.requested_program_id || '').trim();
+                  const submittedAt = (newRow.onboarding_data?.submittedAt || '').trim();
+                  const isInsert = payload.eventType === 'INSERT';
+                  const isJoinUpdate =
+                    payload.eventType === 'UPDATE' && Boolean(reqProgId && submittedAt);
+
+                  const isOwnerViewer = Boolean(currUser?.isOwner);
+                  const isLeaderOfTargetProgram = Boolean(
+                    reqProgId &&
+                      (programsRef.current.some(
+                        (p) =>
+                          p.config.id === reqProgId &&
+                          p.members.some(
+                            (m) =>
+                              m.role === 'Leader' &&
+                              currEmail &&
+                              m.email.trim().toLowerCase() === currEmail
+                          )
+                      ) ||
+                        (currUser?.role === 'Leader' &&
+                          reqProgId === activeProgramIdRef.current))
+                  );
+
+                  const shouldToast =
+                    (isOwnerViewer && (isInsert || isJoinUpdate)) ||
+                    (!isOwnerViewer && isLeaderOfTargetProgram && (isInsert || isJoinUpdate));
+
+                  if (shouldToast) {
+                    const toastKey = `${changedId}:${reqProgId || 'acct'}:${submittedAt || payload.eventType}`;
+                    if (!seenRegToastRef.current.has(toastKey)) {
+                      seenRegToastRef.current.add(toastKey);
+                      const displayName =
+                        (newRow.full_name || '').trim() ||
+                        (newRow.email || '').trim() ||
+                        'Thành viên mới';
+                      notify(
+                        reqProgId
+                          ? `Có thành viên mới xin gia nhập team: ${displayName}!`
+                          : `Có tài khoản mới vừa đăng ký: ${displayName}!`,
+                        'info'
+                      );
+                    }
+                  }
+                }
               }
             )
             .subscribe()
@@ -884,7 +956,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!client) {
         return { ok: false, message: 'Chưa cấu hình Supabase URL & Anon Key.' };
       }
-      const { error } = await client.auth.signUp({
+      const { data, error } = await client.auth.signUp({
         email: email.trim(),
         password,
         options: {
@@ -893,6 +965,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         },
       });
       if (error) return { ok: false, message: error.message };
+      void fetch('/api/notify-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: 'account_created',
+          userId: data?.user?.id,
+          email: email.trim(),
+          fullName: name.trim() || email.split('@')[0],
+          authMethod: 'email',
+        }),
+      }).catch(() => undefined);
       return {
         ok: true,
         message: 'Đăng ký thành công! Nếu Supabase bật xác nhận email, hãy kiểm tra hộp thư rồi đăng nhập.',
@@ -1163,6 +1246,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const enrichedOnboarding: OnboardingProfileData = {
         ...input.onboarding,
+        signupNotifiedAt:
+          user.onboardingData?.signupNotifiedAt || input.onboarding.signupNotifiedAt,
         submittedAt: new Date().toISOString(),
       };
       const { error } = await client.rpc('submit_join_request', {
@@ -1175,32 +1260,20 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       await reloadCurrentUser();
 
-      // Best-effort email notification to Owner(s)
-      const owners = getOwnerEmails();
-      if (owners.length > 0) {
-        const subject = `[TTKT Hub] Thành viên mới đăng ký: ${input.fullName.trim()}`;
-        const text = [
-          `Có thành viên mới gửi hồ sơ tham gia chương trình.`,
-          `- Họ tên: ${input.fullName.trim()}`,
-          `- Email: ${user.email}`,
-          `- Chương trình: ${input.programLabel || input.programId}`,
-          `- SĐT: ${enrichedOnboarding.phone || 'Chưa cung cấp'}`,
-          `- Lớp/Khóa: ${enrichedOnboarding.classUnit || '—'}`,
-          `- Ghi chú: ${enrichedOnboarding.note || '—'}`,
-          ``,
-          `Mở trang Nhân sự & Follow -> tab "Chờ duyệt" hoặc /admin để duyệt và thêm vào danh sách team.`,
-        ].join('\n');
-        void fetch('/api/send-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: owners,
-            subject,
-            text,
-            senderName: 'TTKT Hub Onboarding',
-          }),
-        }).catch(() => undefined);
-      }
+      // Best-effort server-side notification to program Leaders + Owner (Email + Bell Notification)
+      void fetch('/api/notify-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: 'join_request',
+          userId: user.id,
+          email: user.email,
+          fullName: input.fullName.trim(),
+          programId: input.programId,
+          programLabel: input.programLabel,
+          onboarding: enrichedOnboarding,
+        }),
+      }).catch(() => undefined);
 
       notify('Đã gửi hồ sơ đăng ký! Chờ Leader duyệt để vào workspace.');
       return { ok: true, message: 'Đã gửi hồ sơ thành công!' };
@@ -1337,6 +1410,26 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [activeProgram.config.id, notify, programs, refreshPendingProfiles, user]
   );
+
+  // Auto-notify Owner once for first-time pending cloud accounts (e.g. Google OAuth signups)
+  useEffect(() => {
+    if (!user) return;
+    if (user.mode !== 'supabase' || user.isOwner || user.approvalStatus !== 'pending') return;
+    if (user.onboardingData?.signupNotifiedAt || user.onboardingData?.submittedAt) return;
+    if (signupNotifySentRef.current.has(user.id)) return;
+    signupNotifySentRef.current.add(user.id);
+    void fetch('/api/notify-registration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'account_created',
+        userId: user.id,
+        email: user.email,
+        fullName: user.name,
+        authMethod: 'google',
+      }),
+    }).catch(() => undefined);
+  }, [user]);
 
   // Auto-scan deadlines once per program per session after login (wait for cloud sync)
   const scannedProgramRef = useRef<Set<string>>(new Set());

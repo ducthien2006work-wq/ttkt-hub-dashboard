@@ -315,7 +315,8 @@ export type NotificationEventType =
   | 'task_feedback'
   | 'content_approval'
   | 'meeting_updated'
-  | 'meeting_reminder';
+  | 'meeting_reminder'
+  | 'member_registration';
 
 export type NotificationEmailStatus = 'sent' | 'queued_local' | 'failed' | 'skipped';
 
@@ -403,6 +404,9 @@ export interface OnboardingProfileData {
   backupEmail?: string;
   note?: string;
   submittedAt?: string;
+  signupNotifiedAt?: string;
+  joinNotifiedProgramId?: string;
+  joinNotifiedSubmittedAt?: string;
 }
 
 export interface CloudMemberProfile {

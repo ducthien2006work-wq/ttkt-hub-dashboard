@@ -34,6 +34,7 @@ const EVENT_META: Record<
   content_approval: { label: 'Duyệt bài', tone: 'emerald' },
   meeting_updated: { label: 'Lịch họp mới', tone: 'sky' },
   meeting_reminder: { label: 'Sắp đến giờ họp', tone: 'amber' },
+  member_registration: { label: 'Đăng ký mới', tone: 'brand' },
 };
 
 export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
