@@ -1376,7 +1376,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         }
 
-        if (profile.email && profile.email.includes('@')) {
+        if (assignRole !== 'Viewer' && profile.email && profile.email.includes('@')) {
           const progLabel = targetProg ? `[${targetProg.config.code}] ${targetProg.config.name}` : 'TTKT Hub';
           const subject = `[TTKT Hub] Tài khoản của bạn đã được duyệt vào ${targetProg?.config.code || 'team'}!`;
           const text = [
@@ -1434,7 +1434,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Auto-scan deadlines once per program per session after login (wait for cloud sync)
   const scannedProgramRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role === 'Viewer') return;
     if (user.mode === 'supabase' && !user.isOwner && user.approvalStatus !== 'approved') return;
     if (user.mode === 'supabase' && syncStatus !== 'synced') return;
     const pid = activeProgram.config.id;

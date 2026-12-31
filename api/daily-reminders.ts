@@ -121,6 +121,11 @@ function parsePicNames(pic: string | undefined | null): string[] {
   return out;
 }
 
+function isViewerRole(role: string | undefined | null): boolean {
+  const r = (role || '').trim().toLowerCase();
+  return r === 'support' || r === 'viewer';
+}
+
 function isAllMembersPic(pic: string | undefined | null): boolean {
   const q = (pic || '').trim().toLowerCase();
   if (!q) return false;
@@ -305,6 +310,7 @@ export const POST = handleSchedule(async (metadata) => {
         const seen = new Set<string>();
         const emails: string[] = [];
         for (const m of members) {
+          if (isViewerRole(m.role)) continue;
           const p = (m.email || '').trim();
           const b = (m.backupEmail || '').trim();
           const chosen = p.includes('@') ? p : b.includes('@') ? b : '';
@@ -330,8 +336,9 @@ export const POST = handleSchedule(async (metadata) => {
               (m.fullName || '').trim().toLowerCase() === picLower ||
               (m.nickname || '').trim().toLowerCase() === picLower
           );
-          const primary = (member?.email || '').trim();
-          const backup = (member?.backupEmail || '').trim();
+          if (!member || isViewerRole(member.role)) continue;
+          const primary = (member.email || '').trim();
+          const backup = (member.backupEmail || '').trim();
           const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
           if (chosen) {
             const key = chosen.toLowerCase();
@@ -421,12 +428,13 @@ export const POST = handleSchedule(async (metadata) => {
       const dedupeKey = `mtg-${mtg.id}-${todayStr}`;
       if (existingKeys.has(dedupeKey)) continue;
 
-      const targetMembers =
+      const targetMembers = (
         mtg.participants === 'ALL'
           ? members
           : mtg.participants === 'CORE'
           ? members.filter((m) => m.role === 'Leader' || m.role === 'Vice-Leader')
-          : members.filter((m) => (mtg.customMemberIds || []).includes(m.id));
+          : members.filter((m) => (mtg.customMemberIds || []).includes(m.id))
+      ).filter((m) => !isViewerRole(m.role));
       const emails = Array.from(
         new Set(
           targetMembers

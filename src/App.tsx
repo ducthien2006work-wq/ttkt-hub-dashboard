@@ -114,6 +114,7 @@ const DashboardShell: React.FC = () => {
   }
 
   const activeNavLabel = NAV_ITEMS.find((i) => i.key === activeTab)?.label || 'TTKT Hub';
+  const isViewer = user.role === 'Viewer';
 
   const renderPage = () => {
     switch (activeTab) {
@@ -180,20 +181,22 @@ const DashboardShell: React.FC = () => {
             <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600 sm:inline-flex">
               {user.role}
             </span>
-            <button
-              type="button"
-              onClick={() => setNotifOpen(true)}
-              aria-label="Mở trung tâm thông báo"
-              className="relative inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="hidden sm:inline">Thông báo</span>
-              {unreadCount > 0 && (
-                <span className="brand-bg absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white shadow-xs">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
-            </button>
+            {!isViewer && (
+              <button
+                type="button"
+                onClick={() => setNotifOpen(true)}
+                aria-label="Mở trung tâm thông báo"
+                className="relative inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+              >
+                <Bell className="h-4 w-4" />
+                <span className="hidden sm:inline">Thông báo</span>
+                {unreadCount > 0 && (
+                  <span className="brand-bg absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white shadow-xs">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </header>
 
@@ -231,11 +234,13 @@ const DashboardShell: React.FC = () => {
         })}
       </nav>
 
-      <NotificationDrawer
-        open={notifOpen}
-        onClose={() => setNotifOpen(false)}
-        onNavigate={setActiveTab}
-      />
+      {!isViewer && (
+        <NotificationDrawer
+          open={notifOpen}
+          onClose={() => setNotifOpen(false)}
+          onNavigate={setActiveTab}
+        />
+      )}
       <CreateProgramModal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}

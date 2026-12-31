@@ -38,6 +38,7 @@ import {
   isAllMembersPic,
   isAllSection,
   isUserMatchingPic,
+  isViewerMember,
   parsePicNames,
   resolvePicRecipients,
 } from '../../lib/notifications';
@@ -502,11 +503,16 @@ export const TasksPage: React.FC = () => {
     [config.taskSections]
   );
 
+  const assignableMembers = useMemo(
+    () => members.filter((m) => !isViewerMember(m)),
+    [members]
+  );
+
   const allPics = useMemo(() => {
-    const set = new Set<string>(members.map((m) => m.fullName));
+    const set = new Set<string>(assignableMembers.map((m) => m.fullName));
     tasks.forEach((t) => parsePicNames(t.pic).forEach((n) => set.add(n)));
     return [...set].filter((p) => !isAllMembersPic(p));
-  }, [members, tasks]);
+  }, [assignableMembers, tasks]);
 
   const allMembersEmailCount = useMemo(
     () => resolvePicRecipients(ALL_MEMBERS_PIC, members, coreReviewers).totalCount,
@@ -1151,7 +1157,7 @@ export const TasksPage: React.FC = () => {
               >
                 All (Cả team)
               </button>
-              {members.map((m) => {
+              {assignableMembers.map((m) => {
                 const isSelected =
                   !isAllMembersPic(editing.pic) &&
                   selectedModalPics.some(
@@ -1194,7 +1200,7 @@ export const TasksPage: React.FC = () => {
             ) : null}
             <datalist id="member-pic-list">
               <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
-              {members.map((m) => (
+              {assignableMembers.map((m) => (
                 <option key={m.id} value={m.fullName} />
               ))}
             </datalist>

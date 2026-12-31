@@ -23,8 +23,14 @@ export function getNotificationUserKey(user: AuthUser | null): string {
   return user.email.trim().toLowerCase() || user.id;
 }
 
+export function isViewerMember(member: Pick<Member, 'role'> | undefined | null): boolean {
+  if (!member) return false;
+  const r = String(member.role || '').trim().toLowerCase();
+  return r === 'support' || r === 'viewer';
+}
+
 export function isNotificationForUser(item: NotificationItem, user: AuthUser | null): boolean {
-  if (!user) return false;
+  if (!user || user.role === 'Viewer') return false;
   const userEmail = user.email.trim().toLowerCase();
   const recipientEmails = [item.recipientEmail, ...(item.ccEmails || [])]
     .map((e) => (e || '').trim().toLowerCase())
@@ -133,6 +139,7 @@ export function resolvePicRecipients(
     const seen = new Set<string>();
     const emails: string[] = [];
     for (const m of [...members, ...extraMembers]) {
+      if (isViewerMember(m)) continue;
       const primary = (m.email || '').trim();
       const backup = (m.backupEmail || '').trim();
       const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
@@ -158,6 +165,7 @@ export function resolvePicRecipients(
 
   for (const name of names) {
     const member = findMemberByName(members, name) || findMemberByName(extraMembers, name);
+    if (isViewerMember(member)) continue;
     const { primary, backup } = collectRecipientEmails(member);
     const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
     if (chosen) {

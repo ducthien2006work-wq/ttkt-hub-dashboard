@@ -34,6 +34,7 @@ import {
   getNotificationSettings,
   isAllMembersPic,
   isUserMatchingPic,
+  isViewerMember,
   resolvePicRecipients,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
@@ -1151,7 +1152,7 @@ export const ContentPage: React.FC = () => {
           </div>
           <datalist id="cc-members">
             <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
-            {members.map((m) => (
+            {members.filter((m) => !isViewerMember(m)).map((m) => (
               <option key={m.id} value={m.fullName} />
             ))}
           </datalist>

@@ -75,6 +75,11 @@ export function getNextMeetingOccurrence(
   };
 }
 
+function isViewerRole(role: string | undefined | null): boolean {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'support' || r === 'viewer';
+}
+
 export function getMeetingRecipients(
   meeting: WeeklyMeeting,
   members: Member[]
@@ -93,6 +98,7 @@ export function getMeetingRecipients(
     const idSet = new Set(meeting.customMemberIds || []);
     targetMembers = members.filter((m) => idSet.has(m.id));
   }
+  targetMembers = targetMembers.filter((m) => !isViewerRole(m.role));
 
   const names = targetMembers.map((m) => m.fullName);
   const emailSet = new Set<string>();
