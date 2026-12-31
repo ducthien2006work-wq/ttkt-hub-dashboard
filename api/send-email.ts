@@ -94,84 +94,153 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
       ? body.html
       : `<pre style="font-family:sans-serif">${textBody}</pre>`;
 
-  // Primary path: Gmail SMTP via App Password
+  // Primary path: Gmail SMTP via App Password (individual 1-to-1 To: delivery over pooled SMTP)
+  const SEND_CONCURRENCY = 3;
   if (gmailUser && gmailPass) {
     const replyTo =
       typeof body.replyTo === 'string' && body.replyTo.includes('@')
         ? body.replyTo.trim()
         : gmailUser;
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      pool: true,
+      maxConnections: SEND_CONCURRENCY,
+      maxMessages: 100,
+      auth: {
+        user: gmailUser,
+        pass: gmailPass,
+      },
+    });
+
+    let sentCount = 0;
+    let firstMessageId: string | undefined;
+    const failedEmails: string[] = [];
+    let lastError = '';
+
     try {
-      const transporter = nodemailer.createTransport({
-        host: 'smtp.gmail.com',
-        port: 465,
-        secure: true,
-        auth: {
-          user: gmailUser,
-          pass: gmailPass,
-        },
-      });
+      for (let i = 0; i < finalTo.length; i += SEND_CONCURRENCY) {
+        const batch = finalTo.slice(i, i + SEND_CONCURRENCY);
+        const results = await Promise.allSettled(
+          batch.map((recipient) =>
+            transporter.sendMail({
+              from: { name: senderName, address: gmailUser },
+              to: recipient,
+              replyTo,
+              priority: isHigh ? 'high' : 'normal',
+              ...(priorityHeaders ? { headers: priorityHeaders } : {}),
+              subject,
+              text: textBody,
+              html: htmlBody,
+            })
+          )
+        );
 
-      const info = await transporter.sendMail({
-        from: { name: senderName, address: gmailUser },
-        to: finalTo,
-        replyTo,
-        priority: isHigh ? 'high' : 'normal',
-        ...(priorityHeaders ? { headers: priorityHeaders } : {}),
-        subject,
-        text: textBody,
-        html: htmlBody,
-      });
+        results.forEach((result, idx) => {
+          if (result.status === 'fulfilled') {
+            sentCount += 1;
+            if (!firstMessageId) firstMessageId = result.value.messageId;
+          } else {
+            failedEmails.push(batch[idx]);
+            lastError =
+              result.reason instanceof Error
+                ? result.reason.message
+                : 'Lỗi gửi qua Gmail SMTP';
+          }
+        });
+      }
+    } finally {
+      transporter.close();
+    }
 
-      res.status(200).json({ ok: true, provider: 'gmail', id: info.messageId });
-      return;
-    } catch (err) {
+    if (sentCount > 0) {
       res.status(200).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Lỗi gửi qua Gmail SMTP',
+        ok: true,
+        provider: 'gmail',
+        id: firstMessageId,
+        sentCount,
+        total: finalTo.length,
+        ...(failedEmails.length > 0 ? { failed: failedEmails } : {}),
       });
       return;
     }
+
+    res.status(200).json({
+      ok: false,
+      error: lastError || 'Lỗi gửi qua Gmail SMTP',
+    });
+    return;
   }
 
-  // Fallback path: Resend API
+  // Fallback path: Resend API (individual 1-to-1 To: delivery)
   const fromAddr = process.env.EMAIL_FROM || `${senderName} <onboarding@resend.dev>`;
   const resendReplyTo =
     typeof body.replyTo === 'string' && body.replyTo.includes('@')
       ? body.replyTo.trim()
       : undefined;
 
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromAddr,
-        to: finalTo,
-        ...(resendReplyTo ? { reply_to: resendReplyTo } : {}),
-        ...(isHigh ? { headers: { Importance: 'high', 'X-Priority': '1' } } : {}),
-        subject,
-        html: htmlBody,
-        text: textBody,
-      }),
-    });
+  let sentCount = 0;
+  let firstId: string | undefined;
+  const failedEmails: string[] = [];
+  let lastError = '';
 
-    const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!response.ok) {
-      res.status(200).json({
-        ok: false,
-        error: data?.message || `Resend HTTP ${response.status}`,
-      });
-      return;
-    }
+  for (let i = 0; i < finalTo.length; i += SEND_CONCURRENCY) {
+    const batch = finalTo.slice(i, i + SEND_CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map(async (recipient) => {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromAddr,
+            to: [recipient],
+            ...(resendReplyTo ? { reply_to: resendReplyTo } : {}),
+            ...(isHigh ? { headers: { Importance: 'high', 'X-Priority': '1' } } : {}),
+            subject,
+            html: htmlBody,
+            text: textBody,
+          }),
+        });
+        const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+        if (!response.ok) {
+          throw new Error(data?.message || `Resend HTTP ${response.status}`);
+        }
+        return data?.id;
+      })
+    );
 
-    res.status(200).json({ ok: true, provider: 'resend', id: data?.id });
-  } catch (err) {
-    res.status(200).json({
-      ok: false,
-      error: err instanceof Error ? err.message : 'Lỗi kết nối Resend API',
+    results.forEach((result, idx) => {
+      if (result.status === 'fulfilled') {
+        sentCount += 1;
+        if (!firstId && result.value) firstId = result.value;
+      } else {
+        failedEmails.push(batch[idx]);
+        lastError =
+          result.reason instanceof Error
+            ? result.reason.message
+            : 'Lỗi kết nối Resend API';
+      }
     });
   }
+
+  if (sentCount > 0) {
+    res.status(200).json({
+      ok: true,
+      provider: 'resend',
+      id: firstId,
+      sentCount,
+      total: finalTo.length,
+      ...(failedEmails.length > 0 ? { failed: failedEmails } : {}),
+    });
+    return;
+  }
+
+  res.status(200).json({
+    ok: false,
+    error: lastError || 'Lỗi kết nối Resend API',
+  });
 }

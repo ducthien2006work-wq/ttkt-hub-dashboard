@@ -226,57 +226,90 @@ async function sendEmail(params: {
     if (directTo.length >= 50) break;
   }
 
+  const SEND_CONCURRENCY = 3;
+
   if (gmailUser && gmailPass) {
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      pool: true,
+      maxConnections: SEND_CONCURRENCY,
+      maxMessages: 100,
+      auth: { user: gmailUser, pass: gmailPass },
+    });
+
+    let sentCount = 0;
+    let lastError = '';
     try {
-      const transporter = nodemailer.createTransport({
-        host: 'smtp.gmail.com',
-        port: 465,
-        secure: true,
-        auth: { user: gmailUser, pass: gmailPass },
-      });
-      await transporter.sendMail({
-        from: { name: params.senderName, address: gmailUser },
-        to: directTo,
-        replyTo: gmailUser,
-        priority: 'high',
-        headers: {
-          Importance: 'high',
-          'X-Priority': '1',
-          'X-MSMail-Priority': 'High',
-        },
-        subject: params.subject,
-        text: params.text,
-        html: params.html,
-      });
-      return { ok: true, note: `Đã gửi: ${directTo.join(', ')}` };
-    } catch (err) {
-      return { ok: false, note: err instanceof Error ? err.message : 'Lỗi Gmail SMTP' };
+      for (let i = 0; i < directTo.length; i += SEND_CONCURRENCY) {
+        const batch = directTo.slice(i, i + SEND_CONCURRENCY);
+        const results = await Promise.allSettled(
+          batch.map((recipient) =>
+            transporter.sendMail({
+              from: { name: params.senderName, address: gmailUser },
+              to: recipient,
+              replyTo: gmailUser,
+              priority: 'high',
+              headers: {
+                Importance: 'high',
+                'X-Priority': '1',
+                'X-MSMail-Priority': 'High',
+              },
+              subject: params.subject,
+              text: params.text,
+              html: params.html,
+            })
+          )
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') sentCount += 1;
+          else lastError = r.reason instanceof Error ? r.reason.message : 'Lỗi Gmail SMTP';
+        }
+      }
+    } finally {
+      transporter.close();
     }
+
+    return sentCount > 0
+      ? { ok: true, note: `Đã gửi riêng ${sentCount}/${directTo.length} email` }
+      : { ok: false, note: lastError || 'Lỗi Gmail SMTP' };
   }
 
   if (resendKey) {
-    try {
-      const fromAddr = process.env.EMAIL_FROM || `${params.senderName} <onboarding@resend.dev>`;
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddr,
-          to: directTo,
-          headers: { Importance: 'high', 'X-Priority': '1' },
-          subject: params.subject,
-          text: params.text,
-          html: params.html,
-        }),
-      });
-      if (!res.ok) return { ok: false, note: `Resend HTTP ${res.status}` };
-      return { ok: true, note: `Đã gửi: ${directTo.join(', ')}` };
-    } catch (err) {
-      return { ok: false, note: err instanceof Error ? err.message : 'Lỗi Resend API' };
+    const fromAddr = process.env.EMAIL_FROM || `${params.senderName} <onboarding@resend.dev>`;
+    let sentCount = 0;
+    let lastError = '';
+    for (let i = 0; i < directTo.length; i += SEND_CONCURRENCY) {
+      const batch = directTo.slice(i, i + SEND_CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map(async (recipient) => {
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: fromAddr,
+              to: [recipient],
+              headers: { Importance: 'high', 'X-Priority': '1' },
+              subject: params.subject,
+              text: params.text,
+              html: params.html,
+            }),
+          });
+          if (!res.ok) throw new Error(`Resend HTTP ${res.status}`);
+        })
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled') sentCount += 1;
+        else lastError = r.reason instanceof Error ? r.reason.message : 'Lỗi Resend API';
+      }
     }
+    return sentCount > 0
+      ? { ok: true, note: `Đã gửi riêng ${sentCount}/${directTo.length} email` }
+      : { ok: false, note: lastError || 'Lỗi Resend API' };
   }
 
   return { ok: false, note: 'Chưa cấu hình GMAIL_APP_PASSWORD / RESEND_API_KEY' };
