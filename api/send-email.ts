@@ -22,7 +22,7 @@ interface OutgoingRes {
   json: (payload: unknown) => void;
 }
 
-const MAX_RECIPIENTS = 20;
+const MAX_RECIPIENTS = 50;
 
 export default async function handler(req: IncomingReq, res: OutgoingRes) {
   if (req.method !== 'POST') {

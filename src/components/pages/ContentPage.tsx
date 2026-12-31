@@ -30,10 +30,11 @@ import {
   uid,
 } from '../../lib/utils';
 import {
-  collectRecipientEmails,
-  findMemberByName,
+  ALL_MEMBERS_PIC,
   getNotificationSettings,
+  isAllMembersPic,
   isUserMatchingPic,
+  resolvePicRecipients,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { mapContentStatusToTaskStatus, syncContentPostToTasks } from '../../lib/contentTaskSync';
@@ -176,15 +177,31 @@ export const ContentPage: React.FC = () => {
       });
     }
     if (field === 'approvedToPost' && nextVal) {
-      const ttM = findMemberByName(members, target.ttPic);
-      const ktM = findMemberByName(members, target.ktPic);
-      const primary = collectRecipientEmails(ttM).primary || collectRecipientEmails(ktM).primary;
-      const cc = [collectRecipientEmails(ktM).primary].filter((e) => e && e !== primary);
+      const ttRec = target.ttPic ? resolvePicRecipients(target.ttPic, members, coreReviewers) : null;
+      const ktRec = target.ktPic ? resolvePicRecipients(target.ktPic, members, coreReviewers) : null;
+      const allEmails: string[] = [];
+      const seen = new Set<string>();
+      for (const r of [ttRec, ktRec]) {
+        if (!r) continue;
+        for (const e of [r.recipientEmail, ...r.ccEmails]) {
+          const clean = (e || '').trim();
+          const key = clean.toLowerCase();
+          if (!clean || !clean.includes('@') || seen.has(key)) continue;
+          seen.add(key);
+          allEmails.push(clean);
+        }
+      }
+      const primary = allEmails[0] || '';
+      const cc = allEmails.slice(1);
+      const recipName =
+        ttRec?.isAll || ktRec?.isAll
+          ? 'All (Cả team)'
+          : [target.ttPic, target.ktPic].filter(Boolean).join(', ') || 'TTKT Team';
       void pushNotification({
         type: 'content_approval',
         title: `[${config.code}] Đã duyệt đăng: ${target.code} – ${target.title}`,
         message: `${user?.name || 'Lead/Vice'} đã duyệt đăng bài cho lịch ${formatDayMonth(target.onAirDate)}`,
-        recipientName: [target.ttPic, target.ktPic].filter(Boolean).join(', ') || 'TTKT Team',
+        recipientName: recipName,
         recipientEmail: primary,
         ccEmails: cc,
         actorName: user?.name || 'Lead/Vice',
@@ -331,15 +348,18 @@ export const ContentPage: React.FC = () => {
       (!prevPost || prevPost.ktPic.trim().toLowerCase() !== saved.ktPic.toLowerCase());
 
     const sendContentAssignEmail = async (picName: string, track: 'tt' | 'kt') => {
-      const m = findMemberByName(members, picName) || findMemberByName(coreReviewers, picName);
-      const { primary, backup } = collectRecipientEmails(m);
+      const rec = resolvePicRecipients(picName, members, coreReviewers);
       const trackLabel = track === 'tt' ? 'Caption (TT)' : 'Ấn phẩm (KT)';
       const deadline = track === 'tt' ? saved.ttDeadline : saved.ktDeadline;
-      const subject = `[${config.code}] Bạn được giao task ${trackLabel}: ${saved.code} – ${saved.title}`;
+      const subject = rec.isAll
+        ? `[${config.code}] Task chung ${trackLabel} cho cả team: ${saved.code} – ${saved.title}`
+        : `[${config.code}] Bạn được giao task ${trackLabel}: ${saved.code} – ${saved.title}`;
       const body = [
-        `Xin chào ${picName},`,
+        rec.isAll ? 'Xin chào cả team,' : `Xin chào ${picName},`,
         ``,
-        `Bạn vừa được giao phụ trách ${trackLabel} trong chương trình ${config.name}:`,
+        rec.isAll
+          ? `Cả team vừa có task ${trackLabel} chung trong chương trình ${config.name}:`
+          : `Bạn vừa được giao phụ trách ${trackLabel} trong chương trình ${config.name}:`,
         `• Bài đăng: ${saved.code} – ${saved.title}`,
         `• Kênh: ${saved.platform}`,
         `• Ngày On-Air dự kiến: ${saved.onAirDate ? formatShortDate(saved.onAirDate) : 'Chưa đặt'}`,
@@ -355,10 +375,12 @@ export const ContentPage: React.FC = () => {
       return await pushNotification({
         type: 'task_assigned',
         title: subject,
-        message: `${user?.name || 'Core Team'} đã giao ${trackLabel} cho ${picName} • Hạn: ${deadline ? formatShortDate(deadline) : '—'}`,
-        recipientName: picName,
-        recipientEmail: primary || backup,
-        ccEmails: [],
+        message: rec.isAll
+          ? `${user?.name || 'Core Team'} đã giao ${trackLabel} cho cả team (${rec.totalCount} email) • Hạn: ${deadline ? formatShortDate(deadline) : '—'}`
+          : `${user?.name || 'Core Team'} đã giao ${trackLabel} cho ${picName} • Hạn: ${deadline ? formatShortDate(deadline) : '—'}`,
+        recipientName: rec.displayName,
+        recipientEmail: rec.recipientEmail,
+        ccEmails: rec.ccEmails,
         actorName: user?.name || 'Core Team',
         relatedId: saved.id,
         targetTab: syncToTasks ? 'tasks' : 'content',
@@ -373,19 +395,26 @@ export const ContentPage: React.FC = () => {
 
     if (jobs.length > 0) {
       const results = await Promise.all(jobs);
-      const sentEmails = results
+      const sentLabels = results
         .filter((r) => r.emailStatus === 'sent' && r.recipientEmail)
-        .map((r) => r.recipientEmail);
+        .map((r) => {
+          const total = 1 + (r.ccEmails?.length || 0);
+          return isAllMembersPic(r.recipientName) || r.recipientName === 'All (Cả team)'
+            ? `cả team (${total} email)`
+            : r.ccEmails && r.ccEmails.length > 0
+            ? `${r.recipientEmail} (+${r.ccEmails.length})`
+            : r.recipientEmail;
+        });
       const missingNames = results
         .filter((r) => r.emailStatus === 'skipped')
         .map((r) => r.recipientName);
       const failedCount = results.filter((r) => r.emailStatus === 'failed').length;
 
-      if (sentEmails.length > 0 && missingNames.length === 0 && failedCount === 0) {
-        notify(`Đã lưu bài đăng & gửi email giao việc tới ${sentEmails.join(', ')}!`);
-      } else if (sentEmails.length > 0) {
+      if (sentLabels.length > 0 && missingNames.length === 0 && failedCount === 0) {
+        notify(`Đã lưu bài đăng & gửi email giao việc tới ${sentLabels.join(', ')}!`);
+      } else if (sentLabels.length > 0) {
         notify(
-          `Đã gửi email tới ${sentEmails.join(', ')}${missingNames.length ? ` • Chưa có email: ${missingNames.join(', ')}` : ''}`,
+          `Đã gửi email tới ${sentLabels.join(', ')}${missingNames.length ? ` • Chưa có email: ${missingNames.join(', ')}` : ''}`,
           'info'
         );
       } else if (missingNames.length > 0) {
@@ -1121,6 +1150,7 @@ export const ContentPage: React.FC = () => {
             </div>
           </div>
           <datalist id="cc-members">
+            <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
             {members.map((m) => (
               <option key={m.id} value={m.fullName} />
             ))}

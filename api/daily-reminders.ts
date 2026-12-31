@@ -106,6 +106,18 @@ const DAY_LABELS: Record<MeetingLike['day'], string> = {
   CN: 'Chủ nhật',
 };
 
+function isAllMembersPic(pic: string | undefined | null): boolean {
+  const q = (pic || '').trim().toLowerCase();
+  return (
+    q === 'all' ||
+    q === 'all team' ||
+    q === 'tất cả' ||
+    q === 'tat ca' ||
+    q === 'cả team' ||
+    q === 'ca team'
+  );
+}
+
 function getVietnamToday(): { dateStr: string; dayCode: MeetingLike['day']; todayMs: number } {
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -272,22 +284,46 @@ export const POST = handleSchedule(async (metadata) => {
       const dedupeKey = `dl-${task.id}-${todayStr}`;
       if (existingKeys.has(dedupeKey)) continue;
 
-      const picLower = task.pic.trim().toLowerCase();
-      const member = members.find(
-        (m) =>
-          (m.fullName || '').trim().toLowerCase() === picLower ||
-          (m.nickname || '').trim().toLowerCase() === picLower
-      );
-      const primary = (member?.email || '').trim();
-      const backup = (member?.backupEmail || '').trim();
-      const to = primary || backup;
-      if (!to || !to.includes('@')) continue;
+      const isAll = isAllMembersPic(task.pic);
+      let to = '';
+      let cc: string[] = [];
+      let displayName = task.pic;
 
       const isOverdue = diff < 0;
-      const cc =
-        isOverdue && ns.ccBackupOnOverdue !== false && backup && backup.includes('@') && backup !== to
-          ? [backup]
-          : [];
+      if (isAll) {
+        const seen = new Set<string>();
+        const emails: string[] = [];
+        for (const m of members) {
+          const p = (m.email || '').trim();
+          const b = (m.backupEmail || '').trim();
+          const chosen = p.includes('@') ? p : b.includes('@') ? b : '';
+          const key = chosen.toLowerCase();
+          if (!chosen || seen.has(key)) continue;
+          seen.add(key);
+          emails.push(chosen);
+        }
+        if (emails.length === 0) continue;
+        to = emails[0];
+        cc = emails.slice(1);
+        displayName = 'All (Cả team)';
+      } else {
+        const picLower = task.pic.trim().toLowerCase();
+        const member = members.find(
+          (m) =>
+            (m.fullName || '').trim().toLowerCase() === picLower ||
+            (m.nickname || '').trim().toLowerCase() === picLower
+        );
+        const primary = (member?.email || '').trim();
+        const backup = (member?.backupEmail || '').trim();
+        to = primary || backup;
+        if (!to || !to.includes('@')) continue;
+
+        cc =
+          isOverdue && ns.ccBackupOnOverdue !== false && backup && backup.includes('@') && backup !== to
+            ? [backup]
+            : [];
+      }
+
       const statusLabel = isOverdue
         ? `Trễ ${Math.abs(diff)} ngày`
         : diff === 0
@@ -296,14 +332,14 @@ export const POST = handleSchedule(async (metadata) => {
       const subject = isOverdue
         ? `[${code}] Trễ hạn: ${task.name}`
         : `[${code}] Sắp hết hạn: ${task.name}`;
-      const message = `${task.pic} • ${statusLabel} (Hạn: ${formatShortDate(task.deadlineFinal)})`;
+      const message = `${displayName} • ${statusLabel} (Hạn: ${formatShortDate(task.deadlineFinal)})`;
       const body = [
-        `Xin chào ${task.pic},`,
+        isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
         ``,
         `Task "${task.name}" (${task.section || code}) đang ở trạng thái: ${task.status || 'Chưa xong'}.`,
         `Tình trạng hạn: ${statusLabel} (Hạn: ${formatShortDate(task.deadlineFinal)}).`,
         task.reviewer ? `Người duyệt: ${task.reviewer}.` : '',
-        cc.length > 0 ? `Đã CC liên lạc dự phòng: ${cc.join(', ')}.` : '',
+        !isAll && cc.length > 0 ? `Đã CC liên lạc dự phòng: ${cc.join(', ')}.` : '',
         ``,
         `Vui lòng cập nhật tiến độ sớm trên TTKT Hub nhé!`,
       ]
@@ -325,7 +361,7 @@ export const POST = handleSchedule(async (metadata) => {
         type: isOverdue ? 'task_overdue' : 'task_due_soon',
         title: subject,
         message,
-        recipientName: task.pic,
+        recipientName: displayName,
         recipientEmail: to,
         ccEmails: cc,
         actorName: 'TTKT Hub Cron',

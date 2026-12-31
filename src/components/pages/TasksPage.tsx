@@ -30,10 +30,12 @@ import {
   uid,
 } from '../../lib/utils';
 import {
-  collectRecipientEmails,
+  ALL_MEMBERS_PIC,
   findMemberByName,
   getNotificationSettings,
+  isAllMembersPic,
   isUserMatchingPic,
+  resolvePicRecipients,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
 import { syncTaskChangeBackToContent } from '../../lib/contentTaskSync';
@@ -108,7 +110,11 @@ export const TasksPage: React.FC = () => {
       if (sectionFilter !== 'ALL' && t.section !== sectionFilter) return false;
       if (priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
-      if (picFilter !== 'ALL' && t.pic !== picFilter) return false;
+      if (picFilter === '__TEAM_ALL__') {
+        if (!isAllMembersPic(t.pic)) return false;
+      } else if (picFilter !== 'ALL' && t.pic !== picFilter) {
+        return false;
+      }
       if (onlyLate && (t.status === 'Done' || getDeadlineMeta(t.deadlineFinal, false).tone !== 'late')) {
         return false;
       }
@@ -157,13 +163,16 @@ export const TasksPage: React.FC = () => {
 
   const notifyTaskAssigned = async (task: TaskItem): Promise<NotificationItem | null> => {
     if (!notifSettings.notifyOnAssign || !task.pic.trim()) return null;
-    const m = findMemberByName(members, task.pic) || findMemberByName(coreReviewers, task.pic);
-    const { primary, backup } = collectRecipientEmails(m);
-    const subject = `[${config.code}] Bạn được giao task mới: ${task.name}`;
+    const rec = resolvePicRecipients(task.pic, members, coreReviewers);
+    const subject = rec.isAll
+      ? `[${config.code}] Task chung cho cả team: ${task.name}`
+      : `[${config.code}] Bạn được giao task mới: ${task.name}`;
     const body = [
-      `Xin chào ${task.pic},`,
+      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
       ``,
-      `Bạn vừa được giao task mới trong chương trình ${config.name}:`,
+      rec.isAll
+        ? `Cả team vừa có task chung mới trong chương trình ${config.name}:`
+        : `Bạn vừa được giao task mới trong chương trình ${config.name}:`,
       `• Task: ${task.name} (${task.section})`,
       `• Mức ưu tiên: ${task.priority}`,
       `• Deadline: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : 'Chưa đặt'}`,
@@ -178,10 +187,12 @@ export const TasksPage: React.FC = () => {
     return await pushNotification({
       type: 'task_assigned',
       title: subject,
-      message: `${user?.name || 'Core Team'} đã giao cho ${task.pic} • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`,
-      recipientName: task.pic,
-      recipientEmail: primary || backup,
-      ccEmails: [],
+      message: rec.isAll
+        ? `${user?.name || 'Core Team'} đã giao task chung cho cả team (${rec.totalCount} email) • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`
+        : `${user?.name || 'Core Team'} đã giao cho ${task.pic} • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`,
+      recipientName: rec.displayName,
+      recipientEmail: rec.recipientEmail,
+      ccEmails: rec.ccEmails,
       actorName: user?.name || 'Core Team',
       relatedId: task.id,
       targetTab: 'tasks',
@@ -232,12 +243,10 @@ export const TasksPage: React.FC = () => {
 
   const notifyTaskFeedback = (task: TaskItem) => {
     if (!notifSettings.notifyOnFeedback || !task.pic) return;
-    const m = findMemberByName(members, task.pic);
-    const { primary, backup } = collectRecipientEmails(m);
-    const ccEmails = task.feedbackStatus === 'Cần sửa' && backup && backup !== primary ? [backup] : [];
+    const rec = resolvePicRecipients(task.pic, members, [], task.feedbackStatus === 'Cần sửa');
     const subject = `[${config.code}] Feedback (${task.feedbackStatus}): ${task.name}`;
     const body = [
-      `Xin chào ${task.pic},`,
+      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
       ``,
       `${user?.name || 'Lead/Vice'} vừa cập nhật feedback cho task "${task.name}":`,
       `• Trạng thái Feedback: ${task.feedbackStatus}`,
@@ -252,9 +261,9 @@ export const TasksPage: React.FC = () => {
       type: 'task_feedback',
       title: subject,
       message: `Feedback: ${task.feedbackStatus}${task.feedbackNote ? ` — ${task.feedbackNote}` : ''}`,
-      recipientName: task.pic,
-      recipientEmail: primary || backup,
-      ccEmails,
+      recipientName: rec.displayName,
+      recipientEmail: rec.recipientEmail,
+      ccEmails: rec.ccEmails,
       actorName: user?.name || 'Core Team',
       relatedId: task.id,
       targetTab: 'tasks',
@@ -264,19 +273,24 @@ export const TasksPage: React.FC = () => {
   };
 
   const remindTaskNow = (task: TaskItem) => {
-    const m = findMemberByName(members, task.pic);
-    const { primary, backup } = collectRecipientEmails(m);
     const meta = getDeadlineMeta(task.deadlineFinal, task.status === 'Done');
     const isLate = meta.tone === 'late';
-    const ccEmails = isLate && notifSettings.ccBackupOnOverdue && backup && backup !== primary ? [backup] : [];
+    const rec = resolvePicRecipients(
+      task.pic,
+      members,
+      [],
+      isLate && notifSettings.ccBackupOnOverdue
+    );
     const subject = `[${config.code}] Nhắc hạn task (${meta.label}): ${task.name}`;
     const body = [
-      `Xin chào ${task.pic || 'bạn'},`,
+      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic || 'bạn'},`,
       ``,
       `${user?.name || 'Core Team'} nhắc tiến độ cho task "${task.name}":`,
       `• Tình trạng hạn: ${meta.label} (${formatShortDate(task.deadlineFinal)})`,
       `• Status hiện tại: ${task.status}`,
-      isLate && ccEmails.length > 0 ? `• Đã CC liên lạc dự phòng: ${ccEmails.join(', ')}` : '',
+      !rec.isAll && isLate && rec.ccEmails.length > 0
+        ? `• Đã CC liên lạc dự phòng: ${rec.ccEmails.join(', ')}`
+        : '',
       ``,
       `Bạn cập nhật sớm hoặc nhắn Lead/Vice nếu gặp khó khăn nhé!`,
     ]
@@ -286,17 +300,21 @@ export const TasksPage: React.FC = () => {
     void pushNotification({
       type: isLate ? 'task_overdue' : 'task_due_soon',
       title: subject,
-      message: `Đã gửi nhắc hạn tới ${task.pic || 'P.I.C'} (${meta.label})`,
-      recipientName: task.pic || 'Thành viên',
-      recipientEmail: primary || backup,
-      ccEmails,
+      message: `Đã gửi nhắc hạn tới ${rec.isAll ? 'All (Cả team)' : task.pic || 'P.I.C'} (${meta.label})`,
+      recipientName: rec.displayName,
+      recipientEmail: rec.recipientEmail,
+      ccEmails: rec.ccEmails,
       actorName: user?.name || 'Core Team',
       relatedId: task.id,
       targetTab: 'tasks',
       emailSubject: subject,
       emailBody: body,
     });
-    notify(`Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`);
+    notify(
+      rec.isAll
+        ? `Đã gửi nhắc hạn tới tất cả ${rec.totalCount || members.length} thành viên!`
+        : `Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`
+    );
   };
 
   const saveTask = async (e: React.FormEvent) => {
@@ -369,7 +387,12 @@ export const TasksPage: React.FC = () => {
     if (picChanged) {
       const assignRes = await notifyTaskAssigned(saved);
       if (assignRes?.emailStatus === 'sent') {
-        notify(`Đã giao task & gửi email tới ${assignRes.recipientEmail}!`);
+        if (isAllMembersPic(saved.pic)) {
+          const total = 1 + (assignRes.ccEmails?.length || 0);
+          notify(`Đã giao task & gửi email tới tất cả ${total} thành viên!`);
+        } else {
+          notify(`Đã giao task & gửi email tới ${assignRes.recipientEmail}!`);
+        }
       } else if (assignRes?.emailStatus === 'skipped') {
         notify(
           `Đã giao task cho ${saved.pic} (chưa tìm thấy email thành viên trong danh sách Nhân sự).`,
@@ -450,8 +473,13 @@ export const TasksPage: React.FC = () => {
   const allPics = useMemo(() => {
     const set = new Set<string>(members.map((m) => m.fullName));
     tasks.forEach((t) => t.pic && set.add(t.pic));
-    return [...set];
+    return [...set].filter((p) => !isAllMembersPic(p));
   }, [members, tasks]);
+
+  const allMembersEmailCount = useMemo(
+    () => resolvePicRecipients(ALL_MEMBERS_PIC, members, coreReviewers).totalCount,
+    [coreReviewers, members]
+  );
 
   return (
     <div>
@@ -532,6 +560,7 @@ export const TasksPage: React.FC = () => {
         </select>
         <select className={inputCls} value={picFilter} onChange={(e) => setPicFilter(e.target.value)}>
           <option value="ALL">Mọi P.I.C</option>
+          <option value="__TEAM_ALL__">All (Tất cả mọi người)</option>
           {allPics.map((p) => (
             <option key={p} value={p}>{p}</option>
           ))}
@@ -618,9 +647,14 @@ export const TasksPage: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">{t.name}</h3>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      P.I.C: <strong className="text-slate-700">{t.pic || '—'}</strong>
-                      {t.reviewer ? ` • Duyệt: ${t.reviewer}` : ''}
+                    <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
+                      <span>P.I.C:</span>
+                      {isAllMembersPic(t.pic) ? (
+                        <Badge tone="violet">All · Cả team</Badge>
+                      ) : (
+                        <strong className="text-slate-700">{t.pic || '—'}</strong>
+                      )}
+                      {t.reviewer ? <span>• Duyệt: {t.reviewer}</span> : null}
                     </p>
                     {t.feedbackNote && (
                       <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
@@ -714,7 +748,11 @@ export const TasksPage: React.FC = () => {
                       )}
                     </td>
                     <td className="px-3.5 py-3 text-xs font-medium text-slate-700 whitespace-nowrap">
-                      {t.pic || '—'}
+                      {isAllMembersPic(t.pic) ? (
+                        <Badge tone="violet">All · Cả team</Badge>
+                      ) : (
+                        t.pic || '—'
+                      )}
                     </td>
                     <td className="px-3.5 py-3 text-xs text-slate-600 whitespace-nowrap">
                       {formatShortDate(t.deadlineFinal)}
@@ -861,7 +899,13 @@ export const TasksPage: React.FC = () => {
                           <p className="text-left text-sm font-bold text-slate-900">{t.name}</p>
                         )}
                         <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span className="truncate font-medium">{t.pic || 'Chưa gắn P.I.C'}</span>
+                          {isAllMembersPic(t.pic) ? (
+                            <Badge tone="violet" className="text-[10px] px-2 py-0">
+                              All · Cả team
+                            </Badge>
+                          ) : (
+                            <span className="truncate font-medium">{t.pic || 'Chưa gắn P.I.C'}</span>
+                          )}
                           <Badge tone={deadlineTone(meta.tone)} className="text-[10px] px-2 py-0">
                             {meta.label}
                           </Badge>
@@ -938,16 +982,42 @@ export const TasksPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className={labelCls}>P.I.C (Người phụ trách)</label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className={`${labelCls} mb-0`}>P.I.C (Người phụ trách)</label>
+                {!isEditingExistingAsMember && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditing({
+                        ...editing,
+                        pic: isAllMembersPic(editing.pic) ? '' : ALL_MEMBERS_PIC,
+                      })
+                    }
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                      isAllMembersPic(editing.pic)
+                        ? 'brand-bg text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    All (Cả team)
+                  </button>
+                )}
+              </div>
               <input
                 list="member-pic-list"
                 disabled={isEditingExistingAsMember}
                 className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
-                placeholder="Chọn hoặc gõ tên"
+                placeholder="Chọn tên hoặc All (cả team)"
                 value={editing.pic}
                 onChange={(e) => setEditing({ ...editing, pic: e.target.value })}
               />
+              {isAllMembersPic(editing.pic) && (
+                <p className="mt-1 text-[11px] font-medium text-violet-700">
+                  Thông báo &amp; email sẽ gửi tới tất cả {allMembersEmailCount} thành viên có email.
+                </p>
+              )}
               <datalist id="member-pic-list">
+                <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.fullName} />
                 ))}

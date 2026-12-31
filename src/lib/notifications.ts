@@ -69,6 +69,74 @@ export function findMemberByName(members: Member[], name: string): Member | unde
   );
 }
 
+export const ALL_MEMBERS_PIC = 'All';
+
+export function isAllMembersPic(pic: string | undefined | null): boolean {
+  const q = (pic || '').trim().toLowerCase();
+  return (
+    q === 'all' ||
+    q === 'all team' ||
+    q === 'tất cả' ||
+    q === 'tat ca' ||
+    q === 'cả team' ||
+    q === 'ca team'
+  );
+}
+
+export interface ResolvedPicRecipients {
+  isAll: boolean;
+  displayName: string;
+  recipientEmail: string;
+  ccEmails: string[];
+  totalCount: number;
+  backupEmail: string;
+}
+
+export function resolvePicRecipients(
+  pic: string,
+  members: Member[],
+  extraMembers: Member[] = [],
+  includeBackupCc = false
+): ResolvedPicRecipients {
+  if (isAllMembersPic(pic)) {
+    const seen = new Set<string>();
+    const emails: string[] = [];
+    for (const m of [...members, ...extraMembers]) {
+      const primary = (m.email || '').trim();
+      const backup = (m.backupEmail || '').trim();
+      const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
+      const key = chosen.toLowerCase();
+      if (!chosen || seen.has(key)) continue;
+      seen.add(key);
+      emails.push(chosen);
+    }
+    return {
+      isAll: true,
+      displayName: 'All (Cả team)',
+      recipientEmail: emails[0] || '',
+      ccEmails: emails.slice(1),
+      totalCount: emails.length,
+      backupEmail: '',
+    };
+  }
+
+  const member = findMemberByName(members, pic) || findMemberByName(extraMembers, pic);
+  const { primary, backup } = collectRecipientEmails(member);
+  const recipientEmail = primary || backup;
+  const ccEmails =
+    includeBackupCc && backup && backup.includes('@') && backup !== recipientEmail
+      ? [backup]
+      : [];
+  return {
+    isAll: false,
+    displayName: pic.trim() || 'Thành viên',
+    recipientEmail,
+    ccEmails,
+    totalCount: recipientEmail ? 1 : 0,
+    backupEmail: backup,
+  };
+}
+
 export function isUserMatchingPic(
   user: AuthUser | null,
   members: Member[],
@@ -77,6 +145,7 @@ export function isUserMatchingPic(
   if (!user) return false;
   const cleanPic = (pic || '').trim();
   if (!cleanPic) return false;
+  if (isAllMembersPic(cleanPic)) return true;
   const userEmail = user.email.trim().toLowerCase();
   const matchedMember = findMemberByName(members, cleanPic);
   if (matchedMember?.email && userEmail) {
@@ -196,7 +265,13 @@ export async function dispatchNotificationEmail(
         error?: string;
       };
       if (data.ok) {
-        return { emailStatus: 'sent', emailNote: `Đã gửi: ${to}` };
+        return {
+          emailStatus: 'sent',
+          emailNote:
+            item.ccEmails.length > 0
+              ? `Đã gửi: ${to} (+${item.ccEmails.length} CC)`
+              : `Đã gửi: ${to}`,
+        };
       }
       if (data.fallback) {
         return {
@@ -271,25 +346,26 @@ export function createDeadlineNotifications(
     const dedupeKey = `dl-${task.id}-${today}`;
     if (existingKeys.has(dedupeKey)) continue;
 
-    const member = findMemberByName(program.members, task.pic);
-    const { primary, backup } = collectRecipientEmails(member);
-    const ccEmails: string[] = [];
-    if (isOverdue && settings.ccBackupOnOverdue && backup && backup !== primary) {
-      ccEmails.push(backup);
-    }
+    const rec = resolvePicRecipients(
+      task.pic,
+      program.members,
+      [],
+      isOverdue && settings.ccBackupOnOverdue
+    );
+    const ccEmails = rec.ccEmails;
 
     const label = isOverdue ? 'Trễ deadline' : 'Sắp hết hạn';
     const title = isOverdue
       ? `[${program.config.code}] Trễ hạn: ${task.name}`
       : `[${program.config.code}] Sắp hết hạn: ${task.name}`;
-    const message = `${task.pic} • ${meta.label} (Hạn: ${formatShortDate(task.deadlineFinal)})`;
+    const message = `${rec.displayName} • ${meta.label} (Hạn: ${formatShortDate(task.deadlineFinal)})`;
     const emailBody = [
-      `Xin chào ${task.pic},`,
+      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
       ``,
       `Task "${task.name}" (${task.section}) hiện đang ở trạng thái: ${task.status}.`,
       `Tình trạng hạn: ${meta.label} (Deadline Final: ${formatShortDate(task.deadlineFinal)}).`,
       task.reviewer ? `Người duyệt (In-charge): ${task.reviewer}.` : '',
-      isOverdue && ccEmails.length > 0
+      !rec.isAll && isOverdue && ccEmails.length > 0
         ? `Lưu ý: Hệ thống đã CC liên lạc dự phòng (${ccEmails.join(', ')}) do task đã quá hạn.`
         : '',
       ``,
@@ -303,8 +379,8 @@ export function createDeadlineNotifications(
       type: isOverdue ? 'task_overdue' : 'task_due_soon',
       title,
       message,
-      recipientName: task.pic,
-      recipientEmail: primary || backup,
+      recipientName: rec.displayName,
+      recipientEmail: rec.recipientEmail,
       ccEmails,
       actorName,
       relatedId: task.id,
@@ -312,7 +388,12 @@ export function createDeadlineNotifications(
       createdAt: new Date().toISOString(),
       read: false,
       emailStatus: 'queued_local',
-      emailNote: isOverdue && backup ? `Đã sẵn sàng CC dự phòng (${backup}) • ${label}` : label,
+      emailNote:
+        !rec.isAll && isOverdue && rec.backupEmail
+          ? `Đã sẵn sàng CC dự phòng (${rec.backupEmail}) • ${label}`
+          : rec.isAll
+          ? `${label} · Gửi cả team (${rec.totalCount} email)`
+          : label,
       emailSubject: title,
       emailBody,
       dedupeKey,
