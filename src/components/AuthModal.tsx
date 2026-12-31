@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Cloud,
   Database,
-  Layers,
   Lock,
   ShieldCheck,
   Sparkles,
@@ -11,6 +10,7 @@ import {
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getSupabaseConfig } from '../lib/supabase';
 import { inputCls, labelCls, primaryBtnCls, secondaryBtnCls } from './ui/Modal';
+import { BrandMark } from './ui/BrandMark';
 
 export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
   adminOnlyNotice = false,
@@ -73,7 +73,7 @@ export const AuthModal: React.FC<{ adminOnlyNotice?: boolean }> = ({
         <div className="brand-gradient relative flex flex-col justify-between p-8 text-white md:col-span-2">
           <div>
             <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
-              <Layers className="h-6 w-6 text-white" />
+              <BrandMark variant="glyph" className="h-7 w-7" />
             </div>
             <h1 className="mt-5 text-2xl font-extrabold leading-tight tracking-tight">
               TTKT Hub

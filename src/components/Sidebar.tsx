@@ -24,6 +24,7 @@ import { ModuleKey } from '../types/dashboard';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getPermissions, ROLE_META } from '../lib/permissions';
 import { cn, getInitials } from '../lib/utils';
+import { BrandMark } from './ui/BrandMark';
 
 export interface NavItemDef {
   key: ModuleKey;
@@ -95,9 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand Header */}
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white shadow-xs">
-            {activeProgram.config.code.slice(0, 2) || 'TT'}
-          </div>
+          <BrandMark className="h-9 w-9 shrink-0 drop-shadow-xs" />
           <div className="min-w-0">
             <p className="truncate text-sm font-extrabold leading-tight text-slate-900">
               TTKT Hub
