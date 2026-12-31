@@ -249,31 +249,47 @@ export function buildMailtoHref(params: {
   return `mailto:${encodeURIComponent(params.to)}${qs ? `?${qs}` : ''}`;
 }
 
+const APP_URL = 'https://fyu-ttkt-hub-dashboard.vercel.app';
+
+function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function buildNotificationEmailHtml(
   title: string,
   message: string,
   emailBody: string,
   config: ProgramConfig
 ): string {
-  const escapedBody = emailBody
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br/>');
+  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(config.primaryColor || '')
+    ? config.primaryColor
+    : '#1D4ED8';
+  const escapedBody = escapeHtml(emailBody).replace(/\n/g, '<br/>');
 
   return `
   <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff">
-    <div style="background:${config.primaryColor || '#D92D20'};padding:18px 22px;color:#ffffff">
-      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.85">${config.code} · TTKT HUB</div>
-      <div style="font-size:18px;font-weight:800;margin-top:4px">${title}</div>
+    <div style="background:${safeColor};padding:18px 22px;color:#ffffff">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.88">${escapeHtml(config.code)} · TTKT HUB</div>
+      <div style="font-size:18px;font-weight:800;margin-top:4px">${escapeHtml(title)}</div>
     </div>
     <div style="padding:20px 22px;color:#1e293b;font-size:14px;line-height:1.6">
-      <p style="margin:0 0 12px;font-weight:600">${message}</p>
+      <p style="margin:0 0 12px;font-weight:600">${escapeHtml(message)}</p>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;font-size:13px;color:#334155">
         ${escapedBody}
       </div>
-      <p style="margin:18px 0 0;font-size:12px;color:#64748b">
-        ${config.name} — ${config.orgName}
+      <div style="margin:18px 0 8px">
+        <a href="${APP_URL}" style="display:inline-block;background:${safeColor};color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:10px 18px;border-radius:8px">Mở TTKT Hub</a>
+      </div>
+      <p style="margin:14px 0 0;font-size:12px;color:#64748b">
+        ${escapeHtml(config.name)} — ${escapeHtml(config.orgName)}
+      </p>
+      <p style="margin:6px 0 0;font-size:11px;color:#94a3b8">
+        Mẹo: Thêm địa chỉ gửi vào Danh bạ hoặc đánh dấu Quan trọng (★) để không bỏ lỡ thông báo deadline.
       </p>
     </div>
   </div>`;
@@ -317,6 +333,7 @@ export async function dispatchNotificationEmail(
           html,
           text: item.emailBody,
           senderName: settings.senderName || 'TTKT Hub',
+          priority: 'high',
         }),
       });
       if (!res.ok) {

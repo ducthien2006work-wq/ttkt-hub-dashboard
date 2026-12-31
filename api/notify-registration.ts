@@ -198,6 +198,7 @@ function makeRegistrationEmailHtml(params: {
         <a href="${APP_URL}" style="display:inline-block;background:${safeColor};color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:10px 18px;border-radius:8px">${escapeHtml(params.ctaLabel)}</a>
       </div>
       <p style="margin:14px 0 0;font-size:12px;color:#64748b">${escapeHtml(params.footerNote)}</p>
+      <p style="margin:6px 0 0;font-size:11px;color:#94a3b8">Mẹo: Lưu địa chỉ gửi vào Danh bạ hoặc đánh dấu Quan trọng (★) để luôn nhận thông báo kịp thời.</p>
     </div>
   </div>`;
 }
@@ -224,6 +225,13 @@ async function sendEmail(params: {
       await transporter.sendMail({
         from: { name: params.senderName, address: gmailUser },
         to: params.to,
+        replyTo: gmailUser,
+        priority: 'high',
+        headers: {
+          Importance: 'high',
+          'X-Priority': '1',
+          'X-MSMail-Priority': 'High',
+        },
         subject: params.subject,
         text: params.text,
         html: params.html,
@@ -246,6 +254,7 @@ async function sendEmail(params: {
         body: JSON.stringify({
           from: fromAddr,
           to: params.to,
+          headers: { Importance: 'high', 'X-Priority': '1' },
           subject: params.subject,
           text: params.text,
           html: params.html,

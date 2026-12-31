@@ -172,21 +172,33 @@ function formatShortDate(dateStr: string): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
-function makeEmailHtml(title: string, message: string, body: string, code: string, name: string, color: string): string {
-  const escaped = body
+const APP_URL = 'https://fyu-ttkt-hub-dashboard.vercel.app';
+
+function escapeHtml(raw: string): string {
+  return String(raw || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br/>');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function makeEmailHtml(title: string, message: string, body: string, code: string, name: string, color: string): string {
+  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(color || '') ? color : '#1D4ED8';
+  const escaped = escapeHtml(body).replace(/\n/g, '<br/>');
   return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff">
-    <div style="background:${color};padding:18px 22px;color:#ffffff">
-      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.85">${code} · TTKT HUB</div>
-      <div style="font-size:18px;font-weight:800;margin-top:4px">${title}</div>
+    <div style="background:${safeColor};padding:18px 22px;color:#ffffff">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.88">${escapeHtml(code)} · TTKT HUB</div>
+      <div style="font-size:18px;font-weight:800;margin-top:4px">${escapeHtml(title)}</div>
     </div>
     <div style="padding:20px 22px;color:#1e293b;font-size:14px;line-height:1.6">
-      <p style="margin:0 0 12px;font-weight:600">${message}</p>
+      <p style="margin:0 0 12px;font-weight:600">${escapeHtml(message)}</p>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;font-size:13px;color:#334155">${escaped}</div>
-      <p style="margin:18px 0 0;font-size:12px;color:#64748b">${name} — Nhắc tự động 08:00 hàng ngày</p>
+      <div style="margin:18px 0 8px">
+        <a href="${APP_URL}" style="display:inline-block;background:${safeColor};color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:10px 18px;border-radius:8px">Mở TTKT Hub</a>
+      </div>
+      <p style="margin:14px 0 0;font-size:12px;color:#64748b">${escapeHtml(name)} — Nhắc tự động 08:00 hàng ngày</p>
+      <p style="margin:6px 0 0;font-size:11px;color:#94a3b8">Mẹo: Thêm địa chỉ gửi vào Danh bạ hoặc đánh dấu Quan trọng (★) để không bỏ lỡ thông báo deadline.</p>
     </div>
   </div>`;
 }
@@ -203,6 +215,17 @@ async function sendEmail(params: {
   const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
 
+  const seen = new Set<string>();
+  const directTo: string[] = [];
+  for (const raw of [...params.to, ...params.cc]) {
+    const clean = (raw || '').trim();
+    const key = clean.toLowerCase();
+    if (!clean.includes('@') || seen.has(key)) continue;
+    seen.add(key);
+    directTo.push(clean);
+    if (directTo.length >= 50) break;
+  }
+
   if (gmailUser && gmailPass) {
     try {
       const transporter = nodemailer.createTransport({
@@ -213,13 +236,19 @@ async function sendEmail(params: {
       });
       await transporter.sendMail({
         from: { name: params.senderName, address: gmailUser },
-        to: params.to,
-        ...(params.cc.length > 0 ? { cc: params.cc } : {}),
+        to: directTo,
+        replyTo: gmailUser,
+        priority: 'high',
+        headers: {
+          Importance: 'high',
+          'X-Priority': '1',
+          'X-MSMail-Priority': 'High',
+        },
         subject: params.subject,
         text: params.text,
         html: params.html,
       });
-      return { ok: true, note: `Đã gửi: ${params.to.join(', ')}` };
+      return { ok: true, note: `Đã gửi: ${directTo.join(', ')}` };
     } catch (err) {
       return { ok: false, note: err instanceof Error ? err.message : 'Lỗi Gmail SMTP' };
     }
@@ -236,15 +265,15 @@ async function sendEmail(params: {
         },
         body: JSON.stringify({
           from: fromAddr,
-          to: params.to,
-          ...(params.cc.length > 0 ? { cc: params.cc } : {}),
+          to: directTo,
+          headers: { Importance: 'high', 'X-Priority': '1' },
           subject: params.subject,
           text: params.text,
           html: params.html,
         }),
       });
       if (!res.ok) return { ok: false, note: `Resend HTTP ${res.status}` };
-      return { ok: true, note: `Đã gửi: ${params.to.join(', ')}` };
+      return { ok: true, note: `Đã gửi: ${directTo.join(', ')}` };
     } catch (err) {
       return { ok: false, note: err instanceof Error ? err.message : 'Lỗi Resend API' };
     }

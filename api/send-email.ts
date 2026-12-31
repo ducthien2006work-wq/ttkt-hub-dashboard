@@ -14,6 +14,8 @@ interface IncomingReq {
     html?: string;
     text?: string;
     senderName?: string;
+    replyTo?: string;
+    priority?: 'high' | 'normal';
   };
 }
 
@@ -75,11 +77,17 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
     return;
   }
 
-  const finalTo = toList.slice(0, MAX_RECIPIENTS);
-  const remainingSlots = Math.max(0, MAX_RECIPIENTS - finalTo.length);
-  const finalCc = ccList.slice(0, remainingSlots);
+  const finalTo = [...toList, ...ccList].slice(0, MAX_RECIPIENTS);
 
   const senderName = (body.senderName || 'TTKT Hub').trim() || 'TTKT Hub';
+  const isHigh = body.priority !== 'normal';
+  const priorityHeaders = isHigh
+    ? {
+        Importance: 'high',
+        'X-Priority': '1',
+        'X-MSMail-Priority': 'High',
+      }
+    : undefined;
   const textBody = typeof body.text === 'string' ? body.text : '';
   const htmlBody =
     typeof body.html === 'string' && body.html
@@ -88,6 +96,10 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
 
   // Primary path: Gmail SMTP via App Password
   if (gmailUser && gmailPass) {
+    const replyTo =
+      typeof body.replyTo === 'string' && body.replyTo.includes('@')
+        ? body.replyTo.trim()
+        : gmailUser;
     try {
       const transporter = nodemailer.createTransport({
         host: 'smtp.gmail.com',
@@ -102,7 +114,9 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
       const info = await transporter.sendMail({
         from: { name: senderName, address: gmailUser },
         to: finalTo,
-        ...(finalCc.length > 0 ? { cc: finalCc } : {}),
+        replyTo,
+        priority: isHigh ? 'high' : 'normal',
+        ...(priorityHeaders ? { headers: priorityHeaders } : {}),
         subject,
         text: textBody,
         html: htmlBody,
@@ -121,6 +135,10 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
 
   // Fallback path: Resend API
   const fromAddr = process.env.EMAIL_FROM || `${senderName} <onboarding@resend.dev>`;
+  const resendReplyTo =
+    typeof body.replyTo === 'string' && body.replyTo.includes('@')
+      ? body.replyTo.trim()
+      : undefined;
 
   try {
     const response = await fetch('https://api.resend.com/emails', {
@@ -132,7 +150,8 @@ export default async function handler(req: IncomingReq, res: OutgoingRes) {
       body: JSON.stringify({
         from: fromAddr,
         to: finalTo,
-        ...(finalCc.length > 0 ? { cc: finalCc } : {}),
+        ...(resendReplyTo ? { reply_to: resendReplyTo } : {}),
+        ...(isHigh ? { headers: { Importance: 'high', 'X-Priority': '1' } } : {}),
         subject,
         html: htmlBody,
         text: textBody,
