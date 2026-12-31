@@ -31,10 +31,14 @@ import {
 } from '../../lib/utils';
 import {
   ALL_MEMBERS_PIC,
+  ALL_SECTIONS_VALUE,
   findMemberByName,
+  formatPicNames,
   getNotificationSettings,
   isAllMembersPic,
+  isAllSection,
   isUserMatchingPic,
+  parsePicNames,
   resolvePicRecipients,
 } from '../../lib/notifications';
 import { getPermissions } from '../../lib/permissions';
@@ -107,12 +111,19 @@ export const TasksPage: React.FC = () => {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
-      if (sectionFilter !== 'ALL' && t.section !== sectionFilter) return false;
+      if (sectionFilter === '__SECTION_ALL__') {
+        if (!isAllSection(t.section)) return false;
+      } else if (sectionFilter !== 'ALL' && t.section !== sectionFilter) {
+        return false;
+      }
       if (priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
       if (picFilter === '__TEAM_ALL__') {
         if (!isAllMembersPic(t.pic)) return false;
-      } else if (picFilter !== 'ALL' && t.pic !== picFilter) {
+      } else if (
+        picFilter !== 'ALL' &&
+        !parsePicNames(t.pic).some((n) => n.toLowerCase() === picFilter.toLowerCase())
+      ) {
         return false;
       }
       if (onlyLate && (t.status === 'Done' || getDeadlineMeta(t.deadlineFinal, false).tone !== 'late')) {
@@ -164,14 +175,23 @@ export const TasksPage: React.FC = () => {
   const notifyTaskAssigned = async (task: TaskItem): Promise<NotificationItem | null> => {
     if (!notifSettings.notifyOnAssign || !task.pic.trim()) return null;
     const rec = resolvePicRecipients(task.pic, members, coreReviewers);
+    const isMulti = !rec.isAll && parsePicNames(task.pic).length > 1;
     const subject = rec.isAll
       ? `[${config.code}] Task chung cho cả team: ${task.name}`
+      : isMulti
+      ? `[${config.code}] Task phối hợp mới: ${task.name}`
       : `[${config.code}] Bạn được giao task mới: ${task.name}`;
     const body = [
-      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
+      rec.isAll
+        ? 'Xin chào cả team,'
+        : isMulti
+        ? `Xin chào ${rec.displayName},`
+        : `Xin chào ${task.pic},`,
       ``,
       rec.isAll
         ? `Cả team vừa có task chung mới trong chương trình ${config.name}:`
+        : isMulti
+        ? `Các bạn vừa được giao phối hợp thực hiện task mới trong chương trình ${config.name}:`
         : `Bạn vừa được giao task mới trong chương trình ${config.name}:`,
       `• Task: ${task.name} (${task.section})`,
       `• Mức ưu tiên: ${task.priority}`,
@@ -189,6 +209,8 @@ export const TasksPage: React.FC = () => {
       title: subject,
       message: rec.isAll
         ? `${user?.name || 'Core Team'} đã giao task chung cho cả team (${rec.totalCount} email) • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`
+        : isMulti
+        ? `${user?.name || 'Core Team'} đã giao cho ${rec.displayName} (${rec.totalCount} email) • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`
         : `${user?.name || 'Core Team'} đã giao cho ${task.pic} • Hạn: ${task.deadlineFinal ? formatShortDate(task.deadlineFinal) : '—'}`,
       recipientName: rec.displayName,
       recipientEmail: rec.recipientEmail,
@@ -313,6 +335,8 @@ export const TasksPage: React.FC = () => {
     notify(
       rec.isAll
         ? `Đã gửi nhắc hạn tới tất cả ${rec.totalCount || members.length} thành viên!`
+        : rec.totalCount > 1
+        ? `Đã gửi nhắc hạn tới ${rec.totalCount} thành viên (${rec.displayName})!`
         : `Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`
     );
   };
@@ -326,7 +350,7 @@ export const TasksPage: React.FC = () => {
       return;
     }
 
-    const cleanPic = editing.pic.trim();
+    const cleanPic = formatPicNames(parsePicNames(editing.pic));
     const safeStatus =
       prevTask && prevTask.status !== editing.status && !canChangeTaskStatus(prevTask)
         ? prevTask.status
@@ -362,7 +386,8 @@ export const TasksPage: React.FC = () => {
 
     const picChanged =
       Boolean(saved.pic) &&
-      (!prevTask || prevTask.pic.trim().toLowerCase() !== saved.pic.toLowerCase());
+      (!prevTask ||
+        formatPicNames(parsePicNames(prevTask.pic)).toLowerCase() !== saved.pic.toLowerCase());
 
     if (
       prevTask &&
@@ -387,9 +412,11 @@ export const TasksPage: React.FC = () => {
     if (picChanged) {
       const assignRes = await notifyTaskAssigned(saved);
       if (assignRes?.emailStatus === 'sent') {
+        const total = 1 + (assignRes.ccEmails?.length || 0);
         if (isAllMembersPic(saved.pic)) {
-          const total = 1 + (assignRes.ccEmails?.length || 0);
           notify(`Đã giao task & gửi email tới tất cả ${total} thành viên!`);
+        } else if (total > 1) {
+          notify(`Đã giao task & gửi email tới ${total} thành viên (${saved.pic})!`);
         } else {
           notify(`Đã giao task & gửi email tới ${assignRes.recipientEmail}!`);
         }
@@ -470,9 +497,14 @@ export const TasksPage: React.FC = () => {
   const deadlineTone = (tone: string) =>
     tone === 'late' ? 'rose' : tone === 'soon' ? 'amber' : tone === 'done' ? 'emerald' : 'slate';
 
+  const customSections = useMemo(
+    () => config.taskSections.filter((s) => !isAllSection(s)),
+    [config.taskSections]
+  );
+
   const allPics = useMemo(() => {
     const set = new Set<string>(members.map((m) => m.fullName));
-    tasks.forEach((t) => t.pic && set.add(t.pic));
+    tasks.forEach((t) => parsePicNames(t.pic).forEach((n) => set.add(n)));
     return [...set].filter((p) => !isAllMembersPic(p));
   }, [members, tasks]);
 
@@ -480,6 +512,73 @@ export const TasksPage: React.FC = () => {
     () => resolvePicRecipients(ALL_MEMBERS_PIC, members, coreReviewers).totalCount,
     [coreReviewers, members]
   );
+
+  const selectedModalPics = useMemo(() => parsePicNames(editing.pic), [editing.pic]);
+  const modalResolvedRecipients = useMemo(
+    () => resolvePicRecipients(editing.pic, members, coreReviewers),
+    [coreReviewers, editing.pic, members]
+  );
+
+  const toggleModalPicMember = (fullName: string) => {
+    if (isEditingExistingAsMember) return;
+    if (isAllMembersPic(editing.pic)) {
+      setEditing({ ...editing, pic: fullName });
+      return;
+    }
+    const lower = fullName.trim().toLowerCase();
+    const current = parsePicNames(editing.pic);
+    const exists = current.some((n) => n.toLowerCase() === lower);
+    const next = exists
+      ? current.filter((n) => n.toLowerCase() !== lower)
+      : [...current, fullName];
+    setEditing({ ...editing, pic: formatPicNames(next) });
+  };
+
+  const renderPicDisplay = (pic: string, compact = false) => {
+    if (!pic || !pic.trim()) {
+      return (
+        <span className={compact ? 'truncate font-medium' : 'text-slate-400'}>
+          {compact ? 'Chưa gắn P.I.C' : '—'}
+        </span>
+      );
+    }
+    if (isAllMembersPic(pic)) {
+      return (
+        <Badge tone="violet" className={compact ? 'text-[10px] px-2 py-0' : undefined}>
+          All · Cả team
+        </Badge>
+      );
+    }
+    const names = parsePicNames(pic);
+    if (names.length <= 1) {
+      return compact ? (
+        <span className="truncate font-medium">{names[0] || pic}</span>
+      ) : (
+        <strong className="text-slate-700 font-medium">{names[0] || pic}</strong>
+      );
+    }
+    const visible = compact ? names.slice(0, 2) : names;
+    const extraCount = compact ? Math.max(0, names.length - visible.length) : 0;
+    return (
+      <div className="flex flex-wrap items-center gap-1" title={names.join(', ')}>
+        {visible.map((name) => (
+          <span
+            key={name}
+            className={`inline-flex items-center rounded-md border border-slate-200 bg-slate-100 font-semibold text-slate-700 ${
+              compact ? 'px-1.5 py-0 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+            }`}
+          >
+            {name}
+          </span>
+        ))}
+        {extraCount > 0 && (
+          <span className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1.5 py-0 text-[10px] font-bold text-slate-500">
+            +{extraCount}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
@@ -548,7 +647,8 @@ export const TasksPage: React.FC = () => {
         </div>
         <select className={inputCls} value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)}>
           <option value="ALL">Mọi phân ban</option>
-          {config.taskSections.map((s) => (
+          <option value="__SECTION_ALL__">All (Tất cả phân ban)</option>
+          {customSections.map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
         </select>
@@ -610,7 +710,11 @@ export const TasksPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
-                      <Badge tone="slate">{t.section}</Badge>
+                      {isAllSection(t.section) ? (
+                        <Badge tone="sky">All · Cả ban</Badge>
+                      ) : (
+                        <Badge tone="slate">{t.section}</Badge>
+                      )}
                       {t.sourceContentId && <Badge tone="sky">Content</Badge>}
                       <Badge tone={deadlineTone(meta.tone)}>{meta.label}</Badge>
                     </div>
@@ -649,11 +753,7 @@ export const TasksPage: React.FC = () => {
                     <h3 className="text-sm font-bold text-slate-900">{t.name}</h3>
                     <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
                       <span>P.I.C:</span>
-                      {isAllMembersPic(t.pic) ? (
-                        <Badge tone="violet">All · Cả team</Badge>
-                      ) : (
-                        <strong className="text-slate-700">{t.pic || '—'}</strong>
-                      )}
+                      {renderPicDisplay(t.pic)}
                       {t.reviewer ? <span>• Duyệt: {t.reviewer}</span> : null}
                     </p>
                     {t.feedbackNote && (
@@ -727,7 +827,11 @@ export const TasksPage: React.FC = () => {
                 return (
                   <tr key={t.id} className="hover:bg-slate-50/70">
                     <td className="px-3.5 py-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                      {t.section}
+                      {isAllSection(t.section) ? (
+                        <Badge tone="sky">All · Cả ban</Badge>
+                      ) : (
+                        t.section
+                      )}
                     </td>
                     <td className="px-3.5 py-3">
                       <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
@@ -747,12 +851,8 @@ export const TasksPage: React.FC = () => {
                         </p>
                       )}
                     </td>
-                    <td className="px-3.5 py-3 text-xs font-medium text-slate-700 whitespace-nowrap">
-                      {isAllMembersPic(t.pic) ? (
-                        <Badge tone="violet">All · Cả team</Badge>
-                      ) : (
-                        t.pic || '—'
-                      )}
+                    <td className="px-3.5 py-3 text-xs font-medium text-slate-700 min-w-[140px] max-w-[240px]">
+                      {renderPicDisplay(t.pic)}
                     </td>
                     <td className="px-3.5 py-3 text-xs text-slate-600 whitespace-nowrap">
                       {formatShortDate(t.deadlineFinal)}
@@ -885,7 +985,13 @@ export const TasksPage: React.FC = () => {
                               </Badge>
                             )}
                           </div>
-                          <span className="text-[10px] font-semibold text-slate-400">{t.section}</span>
+                          {isAllSection(t.section) ? (
+                            <Badge tone="sky" className="text-[10px] px-1.5 py-0">
+                              All · Cả ban
+                            </Badge>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-slate-400">{t.section}</span>
+                          )}
                         </div>
                         {canEditTask(t) ? (
                           <button
@@ -898,15 +1004,9 @@ export const TasksPage: React.FC = () => {
                         ) : (
                           <p className="text-left text-sm font-bold text-slate-900">{t.name}</p>
                         )}
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          {isAllMembersPic(t.pic) ? (
-                            <Badge tone="violet" className="text-[10px] px-2 py-0">
-                              All · Cả team
-                            </Badge>
-                          ) : (
-                            <span className="truncate font-medium">{t.pic || 'Chưa gắn P.I.C'}</span>
-                          )}
-                          <Badge tone={deadlineTone(meta.tone)} className="text-[10px] px-2 py-0">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <div className="min-w-0 flex-1">{renderPicDisplay(t.pic, true)}</div>
+                          <Badge tone={deadlineTone(meta.tone)} className="text-[10px] px-2 py-0 shrink-0">
                             {meta.label}
                           </Badge>
                         </div>
@@ -976,52 +1076,11 @@ export const TasksPage: React.FC = () => {
                 value={editing.section}
                 onChange={(e) => setEditing({ ...editing, section: e.target.value })}
               >
-                {config.taskSections.map((s) => (
+                <option value={ALL_SECTIONS_VALUE}>All (Tất cả phân ban)</option>
+                {customSections.map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
               </select>
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <label className={`${labelCls} mb-0`}>P.I.C (Người phụ trách)</label>
-                {!isEditingExistingAsMember && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditing({
-                        ...editing,
-                        pic: isAllMembersPic(editing.pic) ? '' : ALL_MEMBERS_PIC,
-                      })
-                    }
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                      isAllMembersPic(editing.pic)
-                        ? 'brand-bg text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    All (Cả team)
-                  </button>
-                )}
-              </div>
-              <input
-                list="member-pic-list"
-                disabled={isEditingExistingAsMember}
-                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
-                placeholder="Chọn tên hoặc All (cả team)"
-                value={editing.pic}
-                onChange={(e) => setEditing({ ...editing, pic: e.target.value })}
-              />
-              {isAllMembersPic(editing.pic) && (
-                <p className="mt-1 text-[11px] font-medium text-violet-700">
-                  Thông báo &amp; email sẽ gửi tới tất cả {allMembersEmailCount} thành viên có email.
-                </p>
-              )}
-              <datalist id="member-pic-list">
-                <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.fullName} />
-                ))}
-              </datalist>
             </div>
             <div>
               <label className={labelCls}>
@@ -1042,9 +1101,106 @@ export const TasksPage: React.FC = () => {
                 ))}
               </select>
             </div>
+            <div>
+              <label className={labelCls}>Trạng thái Feedback</label>
+              <select
+                disabled={!perms.canGiveFeedback}
+                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
+                value={editing.feedbackStatus}
+                onChange={(e) =>
+                  setEditing({ ...editing, feedbackStatus: e.target.value as FeedbackStatus })
+                }
+              >
+                {FEEDBACK_LIST.map((fb) => (
+                  <option key={fb} value={fb}>{fb}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className={`${labelCls} mb-0`}>
+                P.I.C (Người phụ trách — chọn 1, nhiều người, hoặc All)
+              </label>
+              {!isEditingExistingAsMember && editing.pic.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setEditing({ ...editing, pic: '' })}
+                  className="text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
+                >
+                  Xóa chọn
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+              <button
+                type="button"
+                disabled={isEditingExistingAsMember}
+                onClick={() =>
+                  setEditing({
+                    ...editing,
+                    pic: isAllMembersPic(editing.pic) ? '' : ALL_MEMBERS_PIC,
+                  })
+                }
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                  isAllMembersPic(editing.pic)
+                    ? 'border-violet-600 bg-violet-600 text-white'
+                    : 'border-violet-200 bg-white text-violet-700 hover:bg-violet-50'
+                }`}
+              >
+                All (Cả team)
+              </button>
+              {members.map((m) => {
+                const isSelected =
+                  !isAllMembersPic(editing.pic) &&
+                  selectedModalPics.some(
+                    (n) => n.toLowerCase() === m.fullName.trim().toLowerCase()
+                  );
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={isEditingExistingAsMember}
+                    onClick={() => toggleModalPicMember(m.fullName)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                      isSelected
+                        ? 'brand-bg border-transparent text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                    }`}
+                  >
+                    {m.fullName}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              list="member-pic-list"
+              disabled={isEditingExistingAsMember}
+              className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
+              placeholder="Hoặc gõ tên ngăn cách bằng dấu phẩy (VD: Minh Dũng, Ngọc Tuyền) hoặc All"
+              value={editing.pic}
+              onChange={(e) => setEditing({ ...editing, pic: e.target.value })}
+            />
+            {isAllMembersPic(editing.pic) ? (
+              <p className="text-[11px] font-medium text-violet-700">
+                Thông báo &amp; email sẽ gửi tới tất cả {allMembersEmailCount} thành viên có email.
+              </p>
+            ) : selectedModalPics.length > 0 ? (
+              <p className="text-[11px] font-medium text-slate-500">
+                Đã chọn <strong className="text-slate-700">{selectedModalPics.length}</strong> người ·{' '}
+                <strong className="text-slate-700">{modalResolvedRecipients.totalCount}</strong> email sẽ nhận thông báo.
+              </p>
+            ) : null}
+            <datalist id="member-pic-list">
+              <option value={ALL_MEMBERS_PIC}>All (Tất cả mọi người)</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.fullName} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Ngày bắt đầu</label>
               <input
@@ -1064,21 +1220,6 @@ export const TasksPage: React.FC = () => {
                 value={editing.deadlineFinal}
                 onChange={(e) => setEditing({ ...editing, deadlineFinal: e.target.value })}
               />
-            </div>
-            <div>
-              <label className={labelCls}>Trạng thái Feedback</label>
-              <select
-                disabled={!perms.canGiveFeedback}
-                className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
-                value={editing.feedbackStatus}
-                onChange={(e) =>
-                  setEditing({ ...editing, feedbackStatus: e.target.value as FeedbackStatus })
-                }
-              >
-                {FEEDBACK_LIST.map((fb) => (
-                  <option key={fb} value={fb}>{fb}</option>
-                ))}
-              </select>
             </div>
           </div>
 

@@ -70,17 +70,48 @@ export function findMemberByName(members: Member[], name: string): Member | unde
 }
 
 export const ALL_MEMBERS_PIC = 'All';
+export const ALL_SECTIONS_VALUE = 'All';
+
+const ALL_MEMBER_ALIASES = new Set([
+  'all',
+  'all team',
+  'tất cả',
+  'tat ca',
+  'cả team',
+  'ca team',
+]);
+
+export function isAllSection(section: string | undefined | null): boolean {
+  const q = (section || '').trim().toLowerCase();
+  return q === 'all' || q === 'tất cả' || q === 'tat ca' || q === 'cả ban' || q === 'ca ban';
+}
+
+export function parsePicNames(pic: string | undefined | null): string[] {
+  const raw = (pic || '').trim();
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const trimmed = part.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
 
 export function isAllMembersPic(pic: string | undefined | null): boolean {
-  const q = (pic || '').trim().toLowerCase();
-  return (
-    q === 'all' ||
-    q === 'all team' ||
-    q === 'tất cả' ||
-    q === 'tat ca' ||
-    q === 'cả team' ||
-    q === 'ca team'
-  );
+  const raw = (pic || '').trim().toLowerCase();
+  if (!raw) return false;
+  if (ALL_MEMBER_ALIASES.has(raw)) return true;
+  return parsePicNames(pic).some((token) => ALL_MEMBER_ALIASES.has(token.toLowerCase()));
+}
+
+export function formatPicNames(names: string[]): string {
+  const cleaned = parsePicNames(names.join(', '));
+  if (cleaned.some((n) => ALL_MEMBER_ALIASES.has(n.toLowerCase()))) return ALL_MEMBERS_PIC;
+  return cleaned.join(', ');
 }
 
 export interface ResolvedPicRecipients {
@@ -120,20 +151,43 @@ export function resolvePicRecipients(
     };
   }
 
-  const member = findMemberByName(members, pic) || findMemberByName(extraMembers, pic);
-  const { primary, backup } = collectRecipientEmails(member);
-  const recipientEmail = primary || backup;
-  const ccEmails =
-    includeBackupCc && backup && backup.includes('@') && backup !== recipientEmail
-      ? [backup]
-      : [];
+  const names = parsePicNames(pic);
+  const seenPrimary = new Set<string>();
+  const primaryEmails: string[] = [];
+  const backupCandidates: string[] = [];
+
+  for (const name of names) {
+    const member = findMemberByName(members, name) || findMemberByName(extraMembers, name);
+    const { primary, backup } = collectRecipientEmails(member);
+    const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
+    if (chosen) {
+      const key = chosen.toLowerCase();
+      if (!seenPrimary.has(key)) {
+        seenPrimary.add(key);
+        primaryEmails.push(chosen);
+      }
+    }
+    if (includeBackupCc && backup && backup.includes('@')) {
+      backupCandidates.push(backup);
+    }
+  }
+
+  const backupCc: string[] = [];
+  const seenCc = new Set<string>(seenPrimary);
+  for (const b of backupCandidates) {
+    const key = b.toLowerCase();
+    if (seenCc.has(key)) continue;
+    seenCc.add(key);
+    backupCc.push(b);
+  }
+
   return {
     isAll: false,
-    displayName: pic.trim() || 'Thành viên',
-    recipientEmail,
-    ccEmails,
-    totalCount: recipientEmail ? 1 : 0,
-    backupEmail: backup,
+    displayName: names.join(', ') || 'Thành viên',
+    recipientEmail: primaryEmails[0] || '',
+    ccEmails: [...primaryEmails.slice(1), ...backupCc],
+    totalCount: primaryEmails.length,
+    backupEmail: backupCc[0] || '',
   };
 }
 
@@ -147,12 +201,16 @@ export function isUserMatchingPic(
   if (!cleanPic) return false;
   if (isAllMembersPic(cleanPic)) return true;
   const userEmail = user.email.trim().toLowerCase();
-  const matchedMember = findMemberByName(members, cleanPic);
-  if (matchedMember?.email && userEmail) {
-    return matchedMember.email.trim().toLowerCase() === userEmail;
-  }
   const userName = user.name.trim().toLowerCase();
-  return Boolean(userName && cleanPic.toLowerCase() === userName);
+  for (const token of parsePicNames(cleanPic)) {
+    const matchedMember = findMemberByName(members, token);
+    if (matchedMember?.email && userEmail) {
+      if (matchedMember.email.trim().toLowerCase() === userEmail) return true;
+      continue;
+    }
+    if (userName && token.toLowerCase() === userName) return true;
+  }
+  return false;
 }
 
 export function getCoreReviewers(members: Member[]): Member[] {

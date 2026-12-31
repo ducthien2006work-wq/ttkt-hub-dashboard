@@ -20,6 +20,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { ModuleKey } from '../../types/dashboard';
 import { SCHEDULE_DAY_LABELS, formatDayMonth, formatVND, getDeadlineMeta, safeUrl } from '../../lib/utils';
 import { getNextMeetingOccurrence } from '../../lib/meetings';
+import { isAllMembersPic, parsePicNames } from '../../lib/notifications';
 import { buildStandardFileName } from '../../lib/googleCalendar';
 import { getPermissions } from '../../lib/permissions';
 import { Badge, StatCard } from '../ui/Modal';
@@ -127,11 +128,13 @@ export const OverviewPage: React.FC<{ onNavigate: (tab: ModuleKey) => void }> = 
     members.forEach((m) => map.set(m.fullName, { name: m.fullName, active: 0, done: 0 }));
 
     tasks.forEach((t) => {
-      if (!t.pic) return;
-      const entry = map.get(t.pic) || { name: t.pic, active: 0, done: 0 };
-      if (t.status === 'Done') entry.done += 1;
-      else entry.active += 1;
-      map.set(t.pic, entry);
+      if (!t.pic || isAllMembersPic(t.pic)) return;
+      for (const picName of parsePicNames(t.pic)) {
+        const entry = map.get(picName) || { name: picName, active: 0, done: 0 };
+        if (t.status === 'Done') entry.done += 1;
+        else entry.active += 1;
+        map.set(picName, entry);
+      }
     });
 
     return [...map.values()]

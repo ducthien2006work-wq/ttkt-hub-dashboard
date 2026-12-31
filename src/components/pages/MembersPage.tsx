@@ -29,6 +29,7 @@ import {
 } from '../../types/dashboard';
 import { getInitials, safeUrl, uid } from '../../lib/utils';
 import { getPermissions } from '../../lib/permissions';
+import { formatPicNames, isAllMembersPic, parsePicNames } from '../../lib/notifications';
 import { isOwnerEmail } from '../../lib/admin';
 import { getSupabaseClient } from '../../lib/supabase';
 import { exportMembersCsv } from '../../lib/csv';
@@ -278,6 +279,12 @@ export const MembersPage: React.FC = () => {
     const oldNameLower = oldName.toLowerCase();
     const mapName = (val: string) =>
       val && val.trim().toLowerCase() === oldNameLower ? newName : val;
+    const mapPicField = (val: string) => {
+      if (!val || isAllMembersPic(val)) return val;
+      const tokens = parsePicNames(val);
+      if (tokens.length === 0) return val;
+      return formatPicNames(tokens.map(mapName));
+    };
 
     updateActiveProgram((prev) => {
       const exists = prev.members.some((m) => m.id === saved.id);
@@ -297,13 +304,13 @@ export const MembersPage: React.FC = () => {
         members: nextMembers,
         tasks: prev.tasks.map((t) => ({
           ...t,
-          pic: mapName(t.pic),
+          pic: mapPicField(t.pic),
           reviewer: t.reviewer ? mapName(t.reviewer) : t.reviewer,
         })),
         contentPosts: prev.contentPosts.map((c) => ({
           ...c,
-          ttPic: mapName(c.ttPic),
-          ktPic: mapName(c.ktPic),
+          ttPic: mapPicField(c.ttPic),
+          ktPic: mapPicField(c.ktPic),
         })),
         crossFollow: prev.crossFollow.map((cf) => ({
           ...cf,

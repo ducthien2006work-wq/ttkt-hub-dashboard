@@ -106,16 +106,27 @@ const DAY_LABELS: Record<MeetingLike['day'], string> = {
   CN: 'Chủ nhật',
 };
 
+function parsePicNames(pic: string | undefined | null): string[] {
+  const raw = (pic || '').trim();
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const trimmed = part.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 function isAllMembersPic(pic: string | undefined | null): boolean {
   const q = (pic || '').trim().toLowerCase();
-  return (
-    q === 'all' ||
-    q === 'all team' ||
-    q === 'tất cả' ||
-    q === 'tat ca' ||
-    q === 'cả team' ||
-    q === 'ca team'
-  );
+  if (!q) return false;
+  const aliases = new Set(['all', 'all team', 'tất cả', 'tat ca', 'cả team', 'ca team']);
+  if (aliases.has(q)) return true;
+  return parsePicNames(pic).some((token) => aliases.has(token.toLowerCase()));
 }
 
 function getVietnamToday(): { dateStr: string; dayCode: MeetingLike['day']; todayMs: number } {
@@ -307,21 +318,46 @@ export const POST = handleSchedule(async (metadata) => {
         cc = emails.slice(1);
         displayName = 'All (Cả team)';
       } else {
-        const picLower = task.pic.trim().toLowerCase();
-        const member = members.find(
-          (m) =>
-            (m.fullName || '').trim().toLowerCase() === picLower ||
-            (m.nickname || '').trim().toLowerCase() === picLower
-        );
-        const primary = (member?.email || '').trim();
-        const backup = (member?.backupEmail || '').trim();
-        to = primary || backup;
-        if (!to || !to.includes('@')) continue;
+        const names = parsePicNames(task.pic);
+        const seenPrimary = new Set<string>();
+        const primaryEmails: string[] = [];
+        const backupCandidates: string[] = [];
 
-        cc =
-          isOverdue && ns.ccBackupOnOverdue !== false && backup && backup.includes('@') && backup !== to
-            ? [backup]
-            : [];
+        for (const name of names) {
+          const picLower = name.toLowerCase();
+          const member = members.find(
+            (m) =>
+              (m.fullName || '').trim().toLowerCase() === picLower ||
+              (m.nickname || '').trim().toLowerCase() === picLower
+          );
+          const primary = (member?.email || '').trim();
+          const backup = (member?.backupEmail || '').trim();
+          const chosen = primary.includes('@') ? primary : backup.includes('@') ? backup : '';
+          if (chosen) {
+            const key = chosen.toLowerCase();
+            if (!seenPrimary.has(key)) {
+              seenPrimary.add(key);
+              primaryEmails.push(chosen);
+            }
+          }
+          if (isOverdue && ns.ccBackupOnOverdue !== false && backup && backup.includes('@')) {
+            backupCandidates.push(backup);
+          }
+        }
+
+        if (primaryEmails.length === 0) continue;
+        const seenCc = new Set<string>(seenPrimary);
+        const backupCc: string[] = [];
+        for (const b of backupCandidates) {
+          const key = b.toLowerCase();
+          if (seenCc.has(key)) continue;
+          seenCc.add(key);
+          backupCc.push(b);
+        }
+
+        to = primaryEmails[0];
+        cc = [...primaryEmails.slice(1), ...backupCc];
+        displayName = names.join(', ') || task.pic;
       }
 
       const statusLabel = isOverdue
