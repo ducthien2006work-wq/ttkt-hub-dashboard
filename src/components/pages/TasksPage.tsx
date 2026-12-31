@@ -139,17 +139,19 @@ export const TasksPage: React.FC = () => {
     });
   }, [tasks, search, sectionFilter, priorityFilter, statusFilter, picFilter, onlyLate]);
 
-  const canChangeTaskStatus = (task: Pick<TaskItem, 'pic'>): boolean => {
+  const canChangeTaskStatus = (task: Pick<TaskItem, 'pic' | 'section'>): boolean => {
     if (!perms.canContribute) return false;
     if (perms.isLeader) return true;
-    if (!task.pic.trim()) return perms.isCore;
-    return isUserMatchingPic(user, members, task.pic);
+    const effectivePic = task.pic.trim() || (isAllSection(task.section) ? ALL_MEMBERS_PIC : '');
+    if (!effectivePic) return perms.isCore;
+    return isUserMatchingPic(user, members, effectivePic);
   };
 
-  const canEditTask = (task: Pick<TaskItem, 'pic'>): boolean => {
+  const canEditTask = (task: Pick<TaskItem, 'pic' | 'section'>): boolean => {
     if (!perms.canContribute) return false;
     if (perms.isCore) return true;
-    return isUserMatchingPic(user, members, task.pic);
+    const effectivePic = task.pic.trim() || (isAllSection(task.section) ? ALL_MEMBERS_PIC : '');
+    return isUserMatchingPic(user, members, effectivePic);
   };
 
   const editingOrigin = editing.id ? tasks.find((t) => t.id === editing.id) : undefined;
@@ -301,7 +303,9 @@ export const TasksPage: React.FC = () => {
   };
 
   const remindTaskNow = async (task: TaskItem) => {
-    if (!task.pic.trim()) {
+    const effectivePic =
+      task.pic.trim() || (isAllSection(task.section) ? ALL_MEMBERS_PIC : '');
+    if (!effectivePic) {
       notify(
         'Task chưa gắn P.I.C! Hãy bấm Sửa và chọn người phụ trách hoặc "All (Cả team)" trước khi gửi nhắc hạn.',
         'error'
@@ -312,7 +316,7 @@ export const TasksPage: React.FC = () => {
     const meta = getDeadlineMeta(task.deadlineFinal, task.status === 'Done');
     const isLate = meta.tone === 'late';
     const rec = resolvePicRecipients(
-      task.pic,
+      effectivePic,
       members,
       coreReviewers,
       isLate && notifSettings.ccBackupOnOverdue
@@ -327,7 +331,7 @@ export const TasksPage: React.FC = () => {
 
     const subject = `[${config.code}] Nhắc hạn task (${meta.label}): ${task.name}`;
     const body = [
-      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic || 'bạn'},`,
+      rec.isAll ? 'Xin chào cả team,' : `Xin chào ${effectivePic},`,
       ``,
       `${user?.name || 'Core Team'} nhắc tiến độ cho task "${task.name}":`,
       `• Tình trạng hạn: ${meta.label} (${formatShortDate(task.deadlineFinal)})`,
@@ -344,7 +348,7 @@ export const TasksPage: React.FC = () => {
     const res = await pushNotification({
       type: isLate ? 'task_overdue' : 'task_due_soon',
       title: subject,
-      message: `Đã gửi nhắc hạn tới ${rec.isAll ? 'All (Cả team)' : task.pic || 'P.I.C'} (${meta.label})`,
+      message: `Đã gửi nhắc hạn tới ${rec.isAll ? 'All (Cả team)' : effectivePic} (${meta.label})`,
       recipientName: rec.displayName,
       recipientEmail: rec.recipientEmail,
       ccEmails: rec.ccEmails,
@@ -382,7 +386,9 @@ export const TasksPage: React.FC = () => {
       return;
     }
 
-    const cleanPic = formatPicNames(parsePicNames(editing.pic));
+    const parsedCleanPic = formatPicNames(parsePicNames(editing.pic));
+    const cleanPic =
+      !parsedCleanPic && isAllSection(editing.section) ? ALL_MEMBERS_PIC : parsedCleanPic;
     const safeStatus =
       prevTask && prevTask.status !== editing.status && !canChangeTaskStatus(prevTask)
         ? prevTask.status
@@ -1111,7 +1117,17 @@ export const TasksPage: React.FC = () => {
                 disabled={isEditingExistingAsMember}
                 className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-500`}
                 value={editing.section}
-                onChange={(e) => setEditing({ ...editing, section: e.target.value })}
+                onChange={(e) => {
+                  const nextSection = e.target.value;
+                  setEditing((cur) => ({
+                    ...cur,
+                    section: nextSection,
+                    pic:
+                      isAllSection(nextSection) && !cur.pic.trim()
+                        ? ALL_MEMBERS_PIC
+                        : cur.pic,
+                  }));
+                }}
               >
                 <option value={ALL_SECTIONS_VALUE}>All (Tất cả phân ban)</option>
                 {customSections.map((s) => (
@@ -1174,19 +1190,14 @@ export const TasksPage: React.FC = () => {
               <button
                 type="button"
                 disabled={isEditingExistingAsMember}
-                onClick={() =>
-                  setEditing({
-                    ...editing,
-                    pic: isAllMembersPic(editing.pic) ? '' : ALL_MEMBERS_PIC,
-                  })
-                }
+                onClick={() => setEditing((cur) => ({ ...cur, pic: ALL_MEMBERS_PIC }))}
                 className={`rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
                   isAllMembersPic(editing.pic)
                     ? 'border-violet-600 bg-violet-600 text-white'
                     : 'border-violet-200 bg-white text-violet-700 hover:bg-violet-50'
                 }`}
               >
-                All (Cả team)
+                {isAllMembersPic(editing.pic) ? '✓ All (Cả team)' : 'All (Cả team)'}
               </button>
               {assignableMembers.map((m) => {
                 const isSelected =

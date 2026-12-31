@@ -401,7 +401,9 @@ export function createDeadlineNotifications(
   const created: NotificationItem[] = [];
 
   for (const task of program.tasks) {
-    if (task.status === 'Done' || !task.deadlineFinal || !task.pic) continue;
+    const effectivePic =
+      task.pic?.trim() || (isAllSection(task.section) ? ALL_MEMBERS_PIC : '');
+    if (task.status === 'Done' || !task.deadlineFinal || !effectivePic) continue;
     const meta = getDeadlineMeta(task.deadlineFinal, false);
     if (meta.daysDiff === null) continue;
 
@@ -413,7 +415,7 @@ export function createDeadlineNotifications(
     if (existingKeys.has(dedupeKey)) continue;
 
     const rec = resolvePicRecipients(
-      task.pic,
+      effectivePic,
       program.members,
       [],
       isOverdue && settings.ccBackupOnOverdue

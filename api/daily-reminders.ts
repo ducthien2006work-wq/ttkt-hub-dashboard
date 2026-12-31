@@ -126,6 +126,11 @@ function isViewerRole(role: string | undefined | null): boolean {
   return r === 'support' || r === 'viewer';
 }
 
+function isAllSection(section: string | undefined | null): boolean {
+  const q = (section || '').trim().toLowerCase();
+  return q === 'all' || q === 'tất cả' || q === 'tat ca' || q === 'cả ban' || q === 'ca ban';
+}
+
 function isAllMembersPic(pic: string | undefined | null): boolean {
   const q = (pic || '').trim().toLowerCase();
   if (!q) return false;
@@ -293,17 +298,19 @@ export const POST = handleSchedule(async (metadata) => {
 
     // 1. Scan due/overdue tasks
     for (const task of program.tasks || []) {
-      if (task.status === 'Done' || !task.deadlineFinal || !task.pic) continue;
+      const effectivePic =
+        (task.pic || '').trim() || (isAllSection(task.section) ? 'All' : '');
+      if (task.status === 'Done' || !task.deadlineFinal || !effectivePic) continue;
       const diff = diffDaysFromToday(task.deadlineFinal, todayMs);
       if (diff === null || diff > remindDays) continue;
 
       const dedupeKey = `dl-${task.id}-${todayStr}`;
       if (existingKeys.has(dedupeKey)) continue;
 
-      const isAll = isAllMembersPic(task.pic);
+      const isAll = isAllMembersPic(effectivePic);
       let to = '';
       let cc: string[] = [];
-      let displayName = task.pic;
+      let displayName = effectivePic;
 
       const isOverdue = diff < 0;
       if (isAll) {
@@ -324,7 +331,7 @@ export const POST = handleSchedule(async (metadata) => {
         cc = emails.slice(1);
         displayName = 'All (Cả team)';
       } else {
-        const names = parsePicNames(task.pic);
+        const names = parsePicNames(effectivePic);
         const seenPrimary = new Set<string>();
         const primaryEmails: string[] = [];
         const backupCandidates: string[] = [];
