@@ -649,11 +649,6 @@ export const MembersPage: React.FC = () => {
               icon={<Users className="h-6 w-6" />}
               title="Chưa có thành viên nào khớp"
               description="Thêm thành viên vào team để bắt đầu phân công Task, Content, Lịch bận và Onsite."
-              action={
-                <button type="button" onClick={openAddMember} className={primaryBtnCls}>
-                  <Plus className="h-4 w-4" /> Thêm thành viên
-                </button>
-              }
             />
           ) : viewMode === 'cards' ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1027,11 +1022,6 @@ export const MembersPage: React.FC = () => {
                 icon={<UserCheck className="h-6 w-6" />}
                 title="Chưa có phân công Follow chéo"
                 description="Gắn nhân sự TTKT phụ trách liên lạc và đồng bộ thông tin với từng ban chức năng."
-                action={
-                  <button type="button" onClick={openAddCross} className={primaryBtnCls}>
-                    <Plus className="h-4 w-4" /> Thêm ban phối hợp
-                  </button>
-                }
               />
             </div>
           ) : (

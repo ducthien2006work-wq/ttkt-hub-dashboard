@@ -355,11 +355,6 @@ export const GuidelinesPage: React.FC = () => {
           icon={<BookOpen className="h-6 w-6" />}
           title="Chưa có quy định trong mục này"
           description="Thêm nội quy, tiêu chuẩn đặt tên file hoặc lưu ý kiểm duyệt để cả team dễ tra cứu."
-          action={
-            <button type="button" onClick={openAdd} className={primaryBtnCls}>
-              <Plus className="h-4 w-4" /> Thêm quy định đầu tiên
-            </button>
-          }
         />
       ) : (
         <div className="space-y-6">

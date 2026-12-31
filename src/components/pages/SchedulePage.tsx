@@ -606,7 +606,7 @@ export const SchedulePage: React.FC = () => {
           title="Chưa tìm thấy hồ sơ thành viên của bạn"
           description="Thêm hồ sơ của bạn vào danh sách nhân sự chương trình để tự tick lịch bận."
           action={
-            user ? (
+            perms.canContribute && user ? (
               <button type="button" onClick={addSelfToMembers} className={primaryBtnCls}>
                 <Plus className="h-4 w-4" /> Thêm tôi vào danh sách để tick lịch
               </button>

@@ -574,11 +574,6 @@ export const ContentPage: React.FC = () => {
               icon={<Megaphone className="h-6 w-6" />}
               title="Chưa có bài đăng nào"
               description="Thêm bài mới vào Content Calendar — hệ thống tự gợi ý hạn Caption (−7 ngày) và Ấn phẩm (−5 ngày)."
-              action={
-                <button type="button" onClick={openAdd} className={primaryBtnCls}>
-                  <Plus className="h-4 w-4" /> Thêm bài đăng
-                </button>
-              }
             />
           ) : (
             <>

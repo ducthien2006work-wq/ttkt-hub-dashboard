@@ -736,11 +736,6 @@ export const TasksPage: React.FC = () => {
           icon={<CheckSquare className="h-6 w-6" />}
           title="Chưa có task nào phù hợp"
           description="Thử xóa bộ lọc hoặc tạo đầu việc mới cho team."
-          action={
-            <button type="button" onClick={() => openAdd()} className={primaryBtnCls}>
-              <Plus className="h-4 w-4" /> Thêm Task mới
-            </button>
-          }
         />
       ) : viewMode === 'table' ? (
         <>

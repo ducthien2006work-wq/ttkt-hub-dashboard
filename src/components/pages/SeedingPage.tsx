@@ -255,11 +255,6 @@ export const SeedingPage: React.FC = () => {
             icon={<Radio className="h-6 w-6" />}
             title="Chưa có đợt Seeding nào"
             description="Tạo đợt Seeding (Pre-Onsite / Post-Onsite) để tự động tính KPI cho từng ban."
-            action={
-              <button type="button" onClick={() => setPhaseModalOpen(true)} className={primaryBtnCls}>
-                <Plus className="h-4 w-4" /> Tạo đợt Seeding
-              </button>
-            }
           />
         ) : (
           <div className="space-y-5">
