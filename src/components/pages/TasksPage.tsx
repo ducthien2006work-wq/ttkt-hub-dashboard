@@ -266,7 +266,12 @@ export const TasksPage: React.FC = () => {
 
   const notifyTaskFeedback = (task: TaskItem) => {
     if (!notifSettings.notifyOnFeedback || !task.pic) return;
-    const rec = resolvePicRecipients(task.pic, members, [], task.feedbackStatus === 'Cần sửa');
+    const rec = resolvePicRecipients(
+      task.pic,
+      members,
+      coreReviewers,
+      task.feedbackStatus === 'Cần sửa'
+    );
     const subject = `[${config.code}] Feedback (${task.feedbackStatus}): ${task.name}`;
     const body = [
       rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic},`,
@@ -295,15 +300,31 @@ export const TasksPage: React.FC = () => {
     });
   };
 
-  const remindTaskNow = (task: TaskItem) => {
+  const remindTaskNow = async (task: TaskItem) => {
+    if (!task.pic.trim()) {
+      notify(
+        'Task chưa gắn P.I.C! Hãy bấm Sửa và chọn người phụ trách hoặc "All (Cả team)" trước khi gửi nhắc hạn.',
+        'error'
+      );
+      return;
+    }
+
     const meta = getDeadlineMeta(task.deadlineFinal, task.status === 'Done');
     const isLate = meta.tone === 'late';
     const rec = resolvePicRecipients(
       task.pic,
       members,
-      [],
+      coreReviewers,
       isLate && notifSettings.ccBackupOnOverdue
     );
+    if (!rec.recipientEmail) {
+      notify(
+        'Không tìm thấy email hợp lệ của P.I.C (lưu ý: tài khoản Viewer không nhận email).',
+        'error'
+      );
+      return;
+    }
+
     const subject = `[${config.code}] Nhắc hạn task (${meta.label}): ${task.name}`;
     const body = [
       rec.isAll ? 'Xin chào cả team,' : `Xin chào ${task.pic || 'bạn'},`,
@@ -320,7 +341,7 @@ export const TasksPage: React.FC = () => {
       .filter(Boolean)
       .join('\n');
 
-    void pushNotification({
+    const res = await pushNotification({
       type: isLate ? 'task_overdue' : 'task_due_soon',
       title: subject,
       message: `Đã gửi nhắc hạn tới ${rec.isAll ? 'All (Cả team)' : task.pic || 'P.I.C'} (${meta.label})`,
@@ -333,12 +354,22 @@ export const TasksPage: React.FC = () => {
       emailSubject: subject,
       emailBody: body,
     });
+
+    if (res.emailStatus === 'sent') {
+      const total = 1 + (res.ccEmails?.length || 0);
+      if (rec.isAll) {
+        notify(`Đã gửi email nhắc hạn tới tất cả ${total} thành viên!`);
+      } else if (total > 1) {
+        notify(`Đã gửi email nhắc hạn tới ${total} thành viên (${rec.displayName})!`);
+      } else {
+        notify(`Đã gửi email nhắc hạn tới ${res.recipientEmail}!`);
+      }
+      return;
+    }
+
     notify(
-      rec.isAll
-        ? `Đã gửi nhắc hạn tới tất cả ${rec.totalCount || members.length} thành viên!`
-        : rec.totalCount > 1
-        ? `Đã gửi nhắc hạn tới ${rec.totalCount} thành viên (${rec.displayName})!`
-        : `Đã tạo thông báo nhắc hạn cho ${task.pic || 'P.I.C'}!`
+      `Đã tạo thông báo trong app nhưng chưa gửi được email (${res.emailNote || res.emailStatus}).`,
+      res.emailStatus === 'failed' ? 'error' : 'info'
     );
   };
 
